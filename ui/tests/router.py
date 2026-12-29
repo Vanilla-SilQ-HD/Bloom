@@ -202,32 +202,57 @@ def exercise(router, current):
     traffic.dns()
     print("Reboot with procd and DNS OK")
 
+    def connected():
+        # The API acknowledges a change before fw4 and the TPROXY rule settle.
+        # Check readiness independently, never retry a mismatched HTTP route.
+        for _ in range(25):
+            state = api("state")["connection"]["status"]
+            ready = shell("ip rule show | grep -q fwmark && nft list chain inet bloom prerouting "
+                          "2>/dev/null | grep -q tproxy && echo ready || true")
+            if state == "on" and ready == "ready":
+                return
+            time.sleep(1)
+        raise TimeoutError(("VPN or kernel routing not ready", state, ready))
+
+    def check_route(expected):
+        try:
+            traffic.route(expected)
+        except AssertionError:
+            print("Connection:", api("state")["connection"]["status"], "profile:", api("routing")["activeProfileId"])
+            print(shell("ip rule show; nft list tables; nft list chain inet bloom prerouting 2>/dev/null || true"))
+            raise
+
     api("select", {"subscriptionId": sub, "serverKey": server["key"]})
     api("settings", {"killSwitch": True, "dns": {"remote": traffic.PROVIDER, "interceptLan": True,
                                                  "fallbacks": [], "parallel": False}}, "PUT")
     assert api("connect", {"force": True})["connection"]["status"] == "on"
-    traffic.route("vpn")
+    connected()
+    check_route("vpn")
     assert api("disconnect", {})["connection"]["status"] == "off"
-    traffic.route("direct")
+    check_route("direct")
     assert api("connect", {"force": True})["connection"]["status"] == "on"
-    traffic.route("vpn")
+    connected()
+    check_route("vpn")
     shell("/etc/init.d/bloom stop; sleep 2")
-    traffic.route("blocked")
+    check_route("blocked")
     print("Kill Switch distinguishes manual disconnect and service stop")
 
     shell("/etc/init.d/bloom start")
     router.login(current, password)
     api("disconnect", {})
-    api("settings", {"killSwitch": False}, "PUT")
+    assert not api("settings", {"killSwitch": False}, "PUT")["killSwitch"]
+    check_route("direct")
     api("routing", {"profileId": "lists-only"}, "PUT")
     assert api("routing/apply", {})["activeProfileId"] == "lists-only"
     api("connect", {"force": True})
-    traffic.route("direct")
+    connected()
+    check_route("direct")
     for action, expected in [("userProxy", "vpn"), ("userBlock", "blocked"), ("userDirect", "direct")]:
         rules = {key: [traffic.SITE] if key == action else [] for key in ("userProxy", "userBlock", "userDirect")}
         api("routing", rules, "PUT")
         assert api("routing/apply", {})[action] == [traffic.SITE]
-        traffic.route(expected)
+        connected()
+        check_route(expected)
     print("Lists-only default and three explicit rules OK")
     api("disconnect", {})
     router.stage("install.sh", (fixtures.ROOT.parent / "release" / "install.sh").read_bytes())

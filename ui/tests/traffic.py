@@ -157,7 +157,8 @@ def route(expected):
         response = conn.getresponse()
         assert response.status == 200
         result = response.read().decode()
-    except (OSError, http.client.HTTPException):
+    except (OSError, http.client.HTTPException) as exc:
+        print("LAN HTTP socket closed or blocked:", type(exc).__name__, str(exc))
         result = "blocked"
     finally:
         conn.close()

@@ -104,7 +104,7 @@ jobs:
     name: Check installer in an offline sandbox
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,6 +125,8 @@ jobs:
           sudo sh ui/tests/installer.sh
       - name: Verify dashboard update, restart and preserved settings offline
         run: sudo sh ui/tests/updater.sh
+      - name: Check automatic recovery when the new service cannot start
+        run: sudo sh ui/tests/updater.sh rollback
       - name: Exercise the nightly scheduler without an active session
         run: sudo sh ui/tests/updater.sh auto
 

@@ -16,7 +16,9 @@ if not __debug__ or Path.cwd() != Path("/tmp") or Path(__file__) != Path("/relea
     raise SystemExit("Run via tests/updater.sh in an isolated sandbox")
 assert {x.split(":")[0].strip() for x in Path("/proc/net/dev").read_text().splitlines()[2:]} == {"lo"}
 release = Path("/release")
+assert sys.argv[1:] in ([], ["auto"], ["rollback"])
 auto = "auto" in sys.argv
+rollback = "rollback" in sys.argv
 arch = "x86_64"
 package, = release.glob(f"bloom-{arch}-fork-*.tar.gz")
 version = package.name.split("-fork-")[1].removesuffix(".tar.gz")
@@ -75,7 +77,12 @@ Path("/etc/rc.common").write_text("""case "$2" in
           test -e /proc/$(cat /tmp/daemon.pid)/exe || break
           sleep .1
         done ;;
-  start) /usr/bin/bloom daemon </dev/null >> /tmp/daemon.log 2>&1 &
+  start) if test -f /tmp/fail-once; then
+           /usr/bin/bloom version > /tmp/failed-version
+           rm /tmp/fail-once
+           exit 1
+         fi
+         /usr/bin/bloom daemon </dev/null >> /tmp/daemon.log 2>&1 &
          echo $! >/tmp/daemon.pid ;;
 esac
 """)
@@ -149,6 +156,19 @@ subprocess.run([binfile, "passwd"], input=(secret+"\n"+secret+"\n").encode(), ch
 proc = subprocess.Popen([binfile, "daemon"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 Path("/tmp/daemon.pid").write_text(str(proc.pid))
 try:
+    if rollback:
+        login(previous)
+        Path("/tmp/fail-once").touch()
+        run = subprocess.Popen(["sh", release / "install.sh", "--local", package, "-y"])
+        # Reap the original daemon while the installer tests the failed start.
+        proc.wait(timeout=45)
+        assert run.wait(timeout=110) != 0
+        assert Path("/tmp/failed-version").read_text().split()[1] == version
+        assert binfile.read_bytes() == client and marker.read_text().strip() == previous
+        login(previous)
+        subprocess.run([binfile, "health"], check=True, timeout=15)
+        print("Recovered previous executable and preserved settings after a failed start", previous)
+        sys.exit(0)
     if auto:
         print(time.strftime("%T"), "waiting for scheduled update, no active panel sessions")
     else:
