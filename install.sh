@@ -1,40 +1,35 @@
 #!/bin/sh
-# Bloom для роутеров — установка, обновление и удаление. https://github.com/Loretiks/bloom-router
-# OpenWrt 22.03+ (пакет apk/ipk или архив) и Entware на роутерах со своей прошивкой — Keenetic (всё в /opt).
-#   sh install.sh              поставить или обновить: процессор, формат пакета и зеркало выбираются сами
-#   sh install.sh --help       все флаги
-# Настройки (/etc/bloom, на Entware — /opt/etc/bloom) при обновлении сохраняются. Журнал — /tmp/bloom-install.log.
-
-REPO=Loretiks/bloom-router
-# Зеркала GitHub (префикс + полный адрес файла на github.com) — если github.com с роутера недоступен.
+# Bloom — установщик форка Vanilla-SilQ-HD/Bloom на основе Loretiks/bloom-router.
+# Сохраняет конфигурацию OpenWrt и Entware при обновлении из tar.gz.
+REPO=Vanilla-SilQ-HD/Bloom
+# Зеркала только для архивов. Контрольные суммы запрашиваем у GitHub.
 MIRRORS="https://ghfast.top/ https://gh-proxy.com/ https://gh-proxy.org/ https://ghproxy.net/"
 # Открытый ключ usign (вторая строка файла .pub) для проверки подписи SHA256SUMS. Пусто — подпись не проверяется.
-# Если ключ задан, без верной SHA256SUMS.sig установка не идёт. Как создать ключ — в scripts/release.sh.
+# В этой сборке подпись не используется.
 SIGN_KEY=""
 ARCHS="aarch64 x86_64 armv7 mipsel mips riscv64"
 LOG=/tmp/bloom-install.log
-WORK=/tmp/bloom-install
-LAST_MIRROR=/tmp/bloom-mirror
+WORK=""
 
 usage() {
 	cat <<'EOF'
-Bloom для роутеров (OpenWrt; Keenetic и другие с Entware) — установка, обновление и удаление.
+Bloom · Vanilla-SilQ-HD/Bloom · OpenWrt и Entware
 
   sh install.sh [флаги]
 
   -y, --yes             ничего не спрашивать
   -n, --dry-run         всё проверить и скачать, но ничего не менять
   --arch <процессор>    aarch64, x86_64, armv7, mipsel, mips, riscv64 (по умолчанию — определить)
-  --format <формат>     auto (по умолчанию), apk (OpenWrt 25.12+), ipk (22.03–24.10), tar (архив; на Entware — только он)
-  --version <версия>    например v0.2.0 (по умолчанию — последняя)
+  --format tar          форк выпускается в формате tar.gz
+  --version <версия>    0.1.0 или bloom-v0.1.0 (по умолчанию — последний стабильный выпуск)
   --proxy <адрес>       прокси для загрузки: http://host:port, https://…, socks5h://host:port (socks — нужен curl)
   --mirror <префикс>    своё зеркало GitHub, пробуется первым: <префикс>https://github.com/…/файл
-  --local <файл>        поставить скачанный файл (.apk, .ipk или .tar.gz); рядом может лежать SHA256SUMS
+  --local <файл>        архив форка .tar.gz и обязательный SHA256SUMS в той же папке
   --uninstall           удалить Bloom (настройки остаются; с --purge — удалить и их)
   -h, --help            эта справка
 
-Если Bloom уже стоит и VPN включён, файлы качаются через него. Без доступа к github.com установщик сам пробует
-зеркала: ghfast.top, gh-proxy.com, gh-proxy.org, ghproxy.net.
+Контрольные суммы загружаются с GitHub. Зеркала используются только для проверяемых архивов.
+Для обновления форка повторно запустите установщик. Встроенное обновление может вернуть оригинал.
 Журнал: /tmp/bloom-install.log
 EOF
 }
@@ -51,7 +46,7 @@ die() {
 	cleanup_work
 	exit 1
 }
-cleanup_work() { rm -rf "$WORK"; }
+cleanup_work() { [ -z "$WORK" ] || rm -rf "$WORK"; }
 
 # Спросить «да/нет». Только в терминале и без -y; иначе — «да».
 confirm() {
@@ -112,8 +107,16 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-case "$FORMAT" in auto|apk|ipk|tar) ;; *) printf 'Формат: auto, apk, ipk или tar (а не «%s»)\n' "$FORMAT" >&2; exit 2 ;; esac
-case "$TAG" in latest|v*) ;; *) TAG="v$TAG" ;; esac
+case "$FORMAT" in auto|tar) FORMAT=tar ;; *) echo "Форк поддерживает только --format tar" >&2; exit 2 ;; esac
+valid_version() {
+	case "$1" in ''|*[!0-9.]*) return 1 ;; esac
+	printf '%s\n' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+}
+if [ "$TAG" != latest ]; then
+	release=${TAG#bloom-v}
+	valid_version "$release" || { echo "Ожидается версия форка, например bloom-v0.1.0" >&2; exit 2; }
+	TAG="bloom-v$release"
+fi
 
 : > "$LOG"
 log "bloom install.sh $(date '+%Y-%m-%d %H:%M:%S'); флаги: dry=$DRY arch=$ARCH_OPT format=$FORMAT version=$TAG mirror=$CUSTOM_MIRRORS local=$LOCAL proxy=${PROXY:+да}"
@@ -141,7 +144,6 @@ elif [ -x /opt/bin/opkg ] && [ -d /opt/etc ]; then
 	LOG_HINT="журнал: tail -50 /opt/var/log/bloom.log"
 	OPKG=/opt/bin/opkg
 	export PATH="/opt/sbin:/opt/bin:$PATH"
-	WORK=/opt/tmp/bloom-install  # на накопителе: /tmp у Keenetic — небольшая оперативная память
 else
 	die "это не OpenWrt и не Entware. Bloom для роутеров работает на OpenWrt 22.03+, а на Keenetic и Asuswrt-Merlin —
   через Entware (на Keenetic: https://help.keenetic.com/hc/ru/articles/360021214160, на Merlin — через amtm)"
@@ -220,7 +222,7 @@ merlin_hooks() {  # install | remove
 # Вернуть обычный интернет (неудачная установка, удаление): restore.sh из новой или старой версии, а если их нет —
 # то же самое здесь.
 net_restore() {
-	for script in "$SHARE/restore.sh" "$WORK/restore.sh"; do
+	for script in "$SHARE/restore.sh" "${WORK:-/dev/null}/restore.sh"; do
 		[ -f "$script" ] && { sh "$script" -q >> "$LOG" 2>&1; return 0; }
 	done
 	[ -f "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1
@@ -305,7 +307,7 @@ if [ "$UNINSTALL" = 1 ]; then
 		[ "$PURGE" = 1 ] && rm -rf "$DATA" "$DATA"-backup-*
 		say "Bloom удалён."
 	else
-		net_restore
+		[ "$DRY" = 1 ] || net_restore
 		if [ "$PURGE" = 1 ] && [ -n "$(ls -d "$DATA" "$DATA"-backup-* 2>/dev/null)" ]; then
 			[ "$DRY" = 1 ] && { say "Проверка (--dry-run): Bloom не установлен, остались настройки в $DATA — удаление пропускаю."; exit 0; }
 			confirm "Bloom не установлен. Удалить оставшиеся настройки ($DATA)?" || { say "Отменено."; exit 0; }
@@ -331,6 +333,7 @@ elif ! have nft; then
   обновите прошивку с ними и запустите установку снова"
 fi
 if ! have sha256sum && [ "$PLATFORM" = entware ]; then
+	[ "$DRY" = 0 ] || die "для проверки нужен sha256sum (opkg install coreutils-sha256sum)"
 	say "Ставлю sha256sum для проверки файлов (coreutils-sha256sum)…"
 	{ pm_update && pm_add coreutils-sha256sum; } >/dev/null 2>&1
 fi
@@ -387,7 +390,9 @@ esac
 if [ -n "$ARCH_OPT" ]; then
 	case " $ARCHS " in *" $ARCH_OPT "*) ;; *) die "--arch: есть сборки для $ARCHS (а не «${ARCH_OPT}»)" ;; esac
 	ARCH=$ARCH_OPT
-	[ "$ARCH" != "$DETECTED" ] && warn "выбран процессор $ARCH, а у роутера ${DETECTED:-$CPU} — программа может не запуститься"
+	if [ -n "$DETECTED" ] && [ "$ARCH" != "$DETECTED" ]; then
+		die "архитектура $ARCH не совпадает с архитектурой устройства $DETECTED"
+	fi
 else
 	if [ -z "$DETECTED" ] && [ "$PLATFORM" = entware ]; then
 		die "$CPU_PROBLEM. Для Entware есть сборки: mipsel-3.4 (Keenetic на MT7621 и др.), mips-3.4, aarch64-3.10, armv7-3.2 (Asuswrt-Merlin)."
@@ -398,28 +403,11 @@ fi
 
 # --- формат -----------------------------------------------------------------------------------------------------
 
+FMT=tar
 if [ -n "$LOCAL" ]; then
 	[ -f "$LOCAL" ] || die "нет файла $LOCAL"
-	case "$LOCAL" in
-		*.apk) LOCAL_FMT=apk ;;
-		*.ipk) LOCAL_FMT=ipk ;;
-		*.tar.gz|*.tgz) LOCAL_FMT=tar ;;
-		*) die "$LOCAL: ожидается .apk, .ipk или .tar.gz" ;;
-	esac
-	[ "$FORMAT" != auto ] && [ "$FORMAT" != "$LOCAL_FMT" ] && die "--format $FORMAT, а файл $LOCAL — $LOCAL_FMT"
-	FORMAT=$LOCAL_FMT
+	case "$LOCAL" in *.tar.gz) ;; *) die "ожидается архив форка .tar.gz" ;; esac
 fi
-if [ "$PLATFORM" = entware ]; then
-	case "$FORMAT" in auto|tar) ;; *) die "на Entware Bloom ставится из архива .tar.gz (а не $FORMAT)" ;; esac
-	FORMAT=tar
-fi
-case "$FORMAT" in
-	auto) case "$PM" in apk) FMT=apk ;; opkg) FMT=ipk ;; *) FMT=tar ;; esac ;;
-	apk) [ "$PM" = apk ] || die "пакеты .apk — для OpenWrt 25.12 и новее (apk-tools 3), здесь их не поставить; уберите --format или возьмите ipk/tar"; FMT=apk ;;
-	ipk) [ "$PM" = opkg ] || die "пакеты .ipk — для OpenWrt 22.03–24.10 (opkg), здесь их не поставить; уберите --format или возьмите apk/tar"; FMT=ipk ;;
-	tar) FMT=tar ;;
-esac
-ext_of() { case "$1" in tar) echo tar.gz ;; *) echo "$1" ;; esac; }
 
 if [ "$PLATFORM" = entware ]; then
 	OS_NAME="Entware ($(uname -s) $(uname -r))"
@@ -493,7 +481,7 @@ if [ -n "$owner" ] && [ "${owner%% *}" != bloom ]; then
   (сменить потом: bloom port <номер>)"
 fi
 
-# Место. Для загрузки — /tmp (на OpenWrt это оперативная память; на Entware — /opt/tmp на накопителе): сам файл
+# Место. Для загрузки — /tmp (на OpenWrt это оперативная память) или /opt на Entware. Нужен сам файл
 # (~12 МБ) и программа из него для пробного запуска (~25 МБ).
 free_kb() { df -k "$1" 2>/dev/null | awk 'END { print $(NF - 2) + 0 }'; }
 if [ "$PLATFORM" = entware ]; then TMP_DIR=/opt; FLASH=/opt; else TMP_DIR=/tmp; fi
@@ -515,8 +503,7 @@ case "$ARCH" in mips|mipsel) MIN_KB=15000 ;; *) MIN_KB=22000 ;; esac
 
 # --- загрузка ---------------------------------------------------------------------------------------------------
 
-rm -rf "$WORK"
-mkdir -p "$WORK" || die "не создать $WORK"
+WORK=$(mktemp -d "$TMP_DIR/bloom-install.XXXXXX") || die "не создать временный каталог в $TMP_DIR"
 trap 'cleanup_work' EXIT
 trap 'cleanup_work; exit 1' INT TERM
 
@@ -569,8 +556,6 @@ is_html() { dd if="$1" bs=1024 count=1 2>/dev/null | grep -qiE '<!doctype|<html|
 is_gzip() { [ "$(dd if="$1" bs=2 count=1 2>/dev/null)" = "$(printf '\037\213')" ]; }
 magic_ok() {  # файл формат
 	case "$2" in
-		apk) [ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = ADBd ] || is_gzip "$1" ;;  # apk v3 или v2
-		ipk) is_gzip "$1" || [ "$(dd if="$1" bs=7 count=1 2>/dev/null)" = '!<arch>' ] ;;
 		tar) is_gzip "$1" ;;
 		sums) ! is_html "$1" && grep -qE '^[0-9a-f]{64}  ' "$1" &&
 			! grep -vqE '^[0-9a-f]{64} [ *][A-Za-z0-9._+~-]+$' "$1" ;;  # каждая строка — «сумма  имя»
@@ -592,21 +577,19 @@ if [ "$TAG" = latest ]; then REL="https://github.com/$REPO/releases/latest/downl
 else REL="https://github.com/$REPO/releases/download/$TAG"; fi
 DIRECT_FAILED=0
 
-# Откуда пробовать, по порядку. $1=sums: сначала github.com (контрольным суммам с зеркала верим меньше),
-# иначе: свои зеркала (--mirror), github.com, зеркало, которое сработало в прошлый раз, остальные.
+# Список сумм запрашиваем только с GitHub, напрямую или по каналу установленного Bloom.
 sources() {
 	list=""
 	add_src() { case " $list " in *" $1 "*) ;; *) list="$list $1" ;; esac; }
 	[ -n "$VPN_BIN" ] && [ "$VPN_FAILED" = 0 ] && add_src vpn  # тот же github.com, только через VPN
 	if [ "$1" = sums ]; then
 		[ "$DIRECT_FAILED" = 1 ] || add_src direct
-		for m in $CUSTOM_MIRRORS; do add_src "$m"; done
+		echo "$list"
+		return
 	else
 		for m in $CUSTOM_MIRRORS; do add_src "$m"; done
 		[ "$DIRECT_FAILED" = 1 ] || add_src direct
 	fi
-	last=$(cat "$LAST_MIRROR" 2>/dev/null)
-	[ -n "$last" ] && add_src "$last"
 	for m in $MIRRORS; do add_src "$m"; done
 	echo "$list"
 }
@@ -621,7 +604,7 @@ fetch_src() {  # источник url файл секунд
 	fi
 }
 
-# Скачать файл выпуска: перебор источников, проверка формата (и контрольной суммы, если задана $EXPECT).
+# Проверить формат и, если задана $EXPECT, контрольную сумму каждого скачанного файла.
 # Результат: файл $2, источник в $SRC.
 download() {  # имя файл вид(sums|sig|apk|ipk|tar) секунд
 	SRC=""
@@ -635,9 +618,8 @@ download() {  # имя файл вид(sums|sig|apk|ipk|tar) секунд
 			if [ -n "$EXPECT" ] && [ "$(sha256sum "$2.part" | cut -d' ' -f1)" != "$EXPECT" ]; then
 				log "контрольная сумма не совпала: $url"
 			else
-				mv "$2.part" "$2"
+				mv "$2.part" "$2" || return 1
 				SRC=$src
-				case "$src" in direct|vpn) ;; *) echo "$src" > "$LAST_MIRROR" ;; esac
 				return 0
 			fi
 		else
@@ -662,6 +644,7 @@ check_signature() {  # SHA256SUMS SHA256SUMS.sig
 	[ -n "$SIGN_KEY" ] || return 0
 	[ -s "$2" ] || die "нет подписи SHA256SUMS.sig — без неё ставить нельзя"
 	if ! have usign; then
+		[ "$DRY" = 0 ] || die "для проверки подписи нужен usign"
 		say "Ставлю usign для проверки подписи…"
 		{ pm_update && pm_add usign; } || die "нет usign для проверки подписи ($(pm_hint usign))"
 	fi
@@ -671,58 +654,50 @@ check_signature() {  # SHA256SUMS SHA256SUMS.sig
 	say "Подпись выпуска проверена."
 }
 
-pick_file() {  # формат → имя файла для нашего процессора из SHA256SUMS
-	awk -v p="bloom-$ARCH-" -v s=".$(ext_of "$1")" '
-		{ n = $2; sub(/^\*/, "", n) }
-		substr(n, 1, length(p)) == p && substr(n, length(n) - length(s) + 1) == s { print n; exit }' "$WORK/SHA256SUMS"
-}
-
 if [ -n "$LOCAL" ]; then
-	PKG=$LOCAL  # на месте, без копии: /tmp — это оперативная память
-	magic_ok "$PKG" "$FMT" || die "$LOCAL — не пакет Bloom (повреждён или это страница с ошибкой)"
 	SUMS="$(dirname "$LOCAL")/SHA256SUMS"
-	if [ -f "$SUMS" ]; then
-		cp "$SUMS" "$WORK/SHA256SUMS"
-		[ -f "$SUMS.sig" ] && cp "$SUMS.sig" "$WORK/SHA256SUMS.sig"
-		check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
-		want=$(awk -v f="$(basename "$LOCAL")" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1; exit }' "$WORK/SHA256SUMS")
-		[ -n "$want" ] || die "$(basename "$LOCAL") нет в $SUMS"
-		[ "$(sha256sum "$PKG" | cut -d' ' -f1)" = "$want" ] || die "$LOCAL повреждён: контрольная сумма не совпадает с $SUMS"
-		say "Файл: $LOCAL (контрольная сумма совпала)"
-	else
-		[ -n "$SIGN_KEY" ] && die "рядом с $LOCAL нет SHA256SUMS и SHA256SUMS.sig — без проверки подписи ставить нельзя"
-		warn "рядом с $LOCAL нет SHA256SUMS — контрольную сумму не проверяю"
-	fi
+	[ -f "$SUMS" ] || die "рядом с $LOCAL нет SHA256SUMS"
+	cp "$SUMS" "$WORK/SHA256SUMS" || die "не удалось прочитать $SUMS"
+	[ -f "$SUMS.sig" ] && cp "$SUMS.sig" "$WORK/SHA256SUMS.sig"
 else
-	say "Загрузка списка файлов выпуска ($TAG)…"
+	say "Загрузка списка файлов $REPO ($TAG)…"
 	EXPECT=""
-	download SHA256SUMS "$WORK/SHA256SUMS" sums 10 ||
-		die "не удалось скачать SHA256SUMS ни с github.com, ни с зеркал. Варианты: --proxy, --mirror, или скачайте файлы
-  на компьютере и поставьте через --local (см. README)$([ "$PLATFORM" = entware ] && [ "$DL" != curl ] && printf '%s' ".
-  Для HTTPS на Entware нужен curl: opkg update && opkg install curl")"
-	case "$SRC" in direct|vpn) ;; *) say "github.com недоступен — контрольные суммы взяты с зеркала $(src_name "$SRC")" ;; esac
+	download SHA256SUMS "$WORK/SHA256SUMS" sums 15 ||
+		die "не удалось получить SHA256SUMS из $REPO. Проверьте наличие релиза или используйте --local с архивом и SHA256SUMS."
 	if [ -n "$SIGN_KEY" ]; then
-		download SHA256SUMS.sig "$WORK/SHA256SUMS.sig" sig 10 || die "не удалось скачать подпись SHA256SUMS.sig"
-		check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
+		download SHA256SUMS.sig "$WORK/SHA256SUMS.sig" sig 15 || die "нет подписи SHA256SUMS.sig"
 	fi
-	NAME=$(pick_file "$FMT")
-	if [ -z "$NAME" ] && [ "$FORMAT" = auto ] && [ "$FMT" != tar ]; then
-		NAME=$(pick_file tar)
-		[ -n "$NAME" ] && { warn "пакета $FMT для $ARCH в выпуске нет — ставлю из архива tar.gz"; FMT=tar; }
-	fi
-	[ -n "$NAME" ] || die "для процессора $ARCH в выпуске $TAG сборки нет ($(ext_of "$FMT")) — скорее всего, она ещё в разработке"
-	EXPECT=$(awk -v f="$NAME" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1; exit }' "$WORK/SHA256SUMS")
-	say "Загрузка ${NAME}…"
-	PKG="$WORK/$NAME"
-	download "$NAME" "$PKG" "$FMT" 20 ||
-		die "не удалось скачать $NAME (или файл приходил повреждённым) — похоже, провайдер рвёт соединения с GitHub и
-  зеркалами. Поставьте с компьютера: скачайте $NAME и SHA256SUMS со страницы выпуска
-  https://github.com/$REPO/releases/$([ "$TAG" = latest ] && echo latest || echo "tag/$TAG"), положите на роутер в /tmp
-  (например, scp -O $NAME SHA256SUMS root@192.168.1.1:/tmp/) и запустите: sh /tmp/install.sh --local /tmp/$NAME
-  Ещё варианты: --proxy (свой прокси), --mirror (своё зеркало GitHub)"
-	EXPECT=""
-	say "Скачано с $(src_name "$SRC"), контрольная сумма совпала."
 fi
+magic_ok "$WORK/SHA256SUMS" sums || die "неверный формат SHA256SUMS"
+check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
+
+# Ровно одна запись для архитектуры. Закрепляем версию, даже если latest сменится во время загрузки.
+NAME=$(awk -v prefix="bloom-$ARCH-fork-" '
+	index($2, prefix) == 1 { name=$2; count++ }
+	END { if (count == 1) print name }' "$WORK/SHA256SUMS")
+[ -n "$NAME" ] || die "в SHA256SUMS нужна одна сборка форка для $ARCH"
+FORK_VERSION=${NAME#bloom-"$ARCH"-fork-}
+FORK_VERSION=${FORK_VERSION%.tar.gz}
+valid_version "$FORK_VERSION" && [ "$NAME" = "bloom-$ARCH-fork-$FORK_VERSION.tar.gz" ] ||
+	die "неверное имя пакета форка"
+[ "$TAG" = latest ] || [ "$TAG" = "bloom-v$FORK_VERSION" ] || die "версия пакета не совпадает с $TAG"
+TAG="bloom-v$FORK_VERSION"
+EXPECT=$(awk -v file="$NAME" '$2 == file { print $1 }' "$WORK/SHA256SUMS")
+[ "${#EXPECT}" = 64 ] || die "нет контрольной суммы для $NAME"
+say "Bloom · форк $FORK_VERSION · $ARCH"
+if [ -n "$LOCAL" ]; then
+	[ "$(basename "$LOCAL")" = "$NAME" ] || die "ожидается $NAME для $ARCH"
+	PKG=$LOCAL
+else
+	REL="https://github.com/$REPO/releases/download/$TAG"
+	PKG="$WORK/$NAME"
+	say "Загрузка $NAME…"
+	download "$NAME" "$PKG" tar 20 || die "не удалось скачать и проверить $NAME из $REPO"
+fi
+[ "$(sha256sum "$PKG" | cut -d' ' -f1)" = "$EXPECT" ] || die "контрольная сумма $NAME не совпадает"
+[ "$(tar -xzOf "$PKG" usr/share/bloom/arch 2>> "$LOG")" = "$ARCH" ] ||
+	die "архив повреждён или собран для другой архитектуры"
+say "Файл $NAME проверен."
 
 # --- пробный запуск и размер ------------------------------------------------------------------------------------
 
@@ -732,17 +707,10 @@ X="$WORK/x"
 NEW_KB=""
 extract_new() {  # $1 — путь внутри пакета
 	mkdir -p "$X"
-	case "$FMT" in
-		tar) gzip -dc "$PKG" | tar -xf - -C "$X" "$1" ;;
-		ipk) tar -xzOf "$PKG" ./data.tar.gz | tar -xzf - -C "$X" "./$1" ;;
-		apk) [ -e "$X/$1" ] || apk extract --allow-untrusted --no-chown --destination "$X" "$PKG" ;;
-	esac >> "$LOG" 2>&1
+	{ gzip -dc "$PKG" | tar -xf - -C "$X" "$1"; } >> "$LOG" 2>&1
 }
-SKIP_SMOKE=0
-[ -n "$LOCAL" ] && [ -n "$ARCH_OPT" ] && [ "$ARCH_OPT" != "$DETECTED" ] && SKIP_SMOKE=1
-if [ "$SMOKE" = 1 ] && [ "$SKIP_SMOKE" = 0 ]; then
+if [ "$SMOKE" = 1 ]; then
 	extract_new usr/bin/bloom || die "не удалось распаковать $(basename "$PKG") — файл повреждён"
-	[ "$FMT" = apk ] && NEW_KB=$(du -sk "$X" | awk '{ print $1 }')
 	NEW_VERSION=$("$X/usr/bin/bloom" version 2>> "$LOG")
 	case "$NEW_VERSION" in
 		bloom\ *) say "Пробный запуск: $NEW_VERSION" ;;
@@ -750,16 +718,10 @@ if [ "$SMOKE" = 1 ] && [ "$SKIP_SMOKE" = 0 ]; then
 	esac
 	extract_new usr/share/bloom/restore.sh && cp "$X/usr/share/bloom/restore.sh" "$WORK/restore.sh"
 	rm -rf "$X"
-elif [ "$SKIP_SMOKE" = 1 ]; then
-	warn "сборка $ARCH на роутере ${DETECTED:-$CPU} — пробный запуск пропускаю"
 fi
 
 # Сколько займёт во флеш-памяти.
-case "$FMT" in
-	tar) NEW_KB=$(gzip -dc "$PKG" 2>/dev/null | tar -tvf - 2>/dev/null | awk '{ s += $3 } END { print int(s / 1024) + 1 }') ;;
-	ipk) NEW_KB=$(tar -xzOf "$PKG" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null |
-		awk '/^Installed-Size:/ { print int($2 / 1024) + 1 }') ;;
-esac
+NEW_KB=$(gzip -dc "$PKG" 2>/dev/null | tar -tvf - 2>/dev/null | awk '{ s += $3 } END { print int(s / 1024) + 1 }')
 [ -n "$NEW_KB" ] || NEW_KB=$(( $(du -k "$PKG" | awk '{ print $1 }') * 23 / 10 ))
 NEED_KB=$((NEW_KB + 1024))
 FLASH_FREE=$(free_kb "$FLASH")
@@ -807,8 +769,8 @@ if [ "$DRY" = 1 ]; then
 	[ -n "$KMODS" ] && say "  - поставить модули ядра:$KMODS"
 	[ -n "$DEPS$SOFT_DEPS" ] && say "  - поставить из Entware:$DEPS${SOFT_DEPS:+ $SOFT_DEPS}"
 	case "$INSTALLED" in
-		apk|opkg) say "  - обновить Bloom (сейчас стоит пакетом $INSTALLED)" ;;
-		files) say "  - заменить прежнюю установку из архива пакетом (настройки сохранятся)" ;;
+		apk|opkg) say "  - заменить пакет $INSTALLED архивом форка с сохранением настроек" ;;
+		files) say "  - обновить Bloom из архива с сохранением настроек" ;;
 		entware) say "  - обновить Bloom в /opt (настройки в $DATA сохранятся)" ;;
 		none) say "  - поставить Bloom" ;;
 	esac
@@ -823,7 +785,10 @@ if [ "$DRY" = 1 ]; then
 	exit 0
 fi
 
-# --- установка: с этого места система меняется ------------------------------------------------------------------
+record_fork_version() {
+	printf '%s\n' "$FORK_VERSION" > "$SHARE/fork-version" || warn "не удалось записать версию форка"
+	say "Установлен форк Bloom $FORK_VERSION. Для обновления форка используйте install.sh."
+}
 
 save_panel_port() {
 	[ -n "$NEW_PANEL_PORT" ] || return 0
@@ -944,12 +909,8 @@ rollback() {  # $1 — причина
 		fail "новая версия не запустилась ($1), а прежняя $old после возврата — тоже ($HEALTH_REASON; $LOG_HINT)"
 	fi
 	rm -f "$PREV"
-	case "$FMT" in
-		apk|ipk) note="менеджер пакетов считает установленной новую версию, работает прежняя программа" ;;
-		*) note="остальные файлы Bloom — от новой версии, программа — прежняя" ;;
-	esac
-	die "новая версия не запустилась ($1) — вернул прошлую $old, она работает.
-  ($note.) Повторите установку позже или поставьте прежнюю: sh install.sh --version v$old"
+	die "новая версия не запустилась ($1) — вернул прошлую программу $old, она работает.
+  Остальные файлы Bloom — от новой версии. Для возврата укажите версию форка через --version."
 }
 verify_new() {
 	health_ok 60 || rollback "$HEALTH_REASON"
@@ -1037,6 +998,7 @@ if [ "$PLATFORM" = entware ]; then
 	VERSION_NOW=$("$BIN" version 2>/dev/null)
 	[ -n "$VERSION_NOW" ] || fail "программа не запускается"
 	say ""
+	record_fork_version
 	say "Готово: $VERSION_NOW (Entware, $BIN)"
 	say "Панель Bloom: http://$(lan_ip_entware):$(panel_port_now)"
 	if [ ! -s "$DATA/panel-password" ]; then
@@ -1061,70 +1023,29 @@ say "Установка…"
 service_stop
 save_panel_port  # до пакета: его postinst сразу запускает службу
 
-# Файлы прежней установки не из пакета (архив или возвращённые sysupgrade): менеджер пакетов не стал бы их
-# перезаписывать (opkg — отказ, apk — копии .apk-new). Убираем, настройки в /etc/bloom не трогаем.
-remove_loose_files() {
-	[ -f /etc/init.d/bloom ] && /etc/init.d/bloom disable >/dev/null 2>&1
-	rm -f /usr/bin/bloom /usr/sbin/bloom-off /etc/init.d/bloom /etc/hotplug.d/iface/90-bloom \
-		/etc/uci-defaults/99-bloom /lib/upgrade/keep.d/bloom \
-		/usr/share/luci/menu.d/luci-app-bloom.json /usr/share/rpcd/acl.d/luci-app-bloom.json
-	rm -rf /usr/share/bloom /www/luci-static/resources/view/bloom
-}
-
-# Удалить пакет, не выключая VPN в настройках (это сделал бы его prerm: restore.sh ставит wantOn=false).
+# Сохранить выбор пользователя при переходе с установленного пакета на архив.
 pm_remove_keep_settings() {
-	cp /etc/bloom/selection.json "$WORK/selection.json" 2>/dev/null
+	if [ -f /etc/bloom/selection.json ]; then
+		cp /etc/bloom/selection.json "$WORK/selection.json" || fail "не удалось сохранить настройки выбора"
+	fi
 	case "$INSTALLED" in apk) apk del bloom >> "$LOG" 2>&1 ;; opkg) opkg remove bloom >> "$LOG" 2>&1 ;; esac
-	[ -f "$WORK/selection.json" ] && cp "$WORK/selection.json" /etc/bloom/selection.json
+	result=$?
+	if [ -f "$WORK/selection.json" ]; then
+		mkdir -p /etc/bloom && cp "$WORK/selection.json" /etc/bloom/selection.json || fail "не удалось восстановить настройки выбора"
+	fi
+	[ "$result" = 0 ] || fail "не удалось удалить прежний пакет Bloom"
 	INSTALLED=none
 }
 
-case "$FMT" in
-	apk|ipk)
-		[ "$INSTALLED" = files ] && remove_loose_files
-		[ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
-		# Пакет числится, но файлы повреждены или удалены: та же версия у apk — «ничего не делать», поэтому сначала
-		# удаляем пакет (ремонт). У opkg та же версия переставляется всегда — см. ниже.
-		if [ "$INSTALLED" = apk ]; then
-			for f in /usr/bin/bloom /etc/init.d/bloom /usr/share/bloom/restore.sh; do
-				[ -s "$f" ] || { log "нет $f — переустанавливаю пакет начисто"; pm_remove_keep_settings; break; }
-			done
-		fi
-		if [ "$FMT" = apk ]; then
-			# Без сети и списков пакетов: зависимостей у пакета нет. Подписи нет — --allow-untrusted.
-			apk add --allow-untrusted --no-network "$PKG" >> "$LOG" 2>&1 ||
-				fail "apk не смог поставить пакет" "--format tar"
-			# Пакет той же версии apk «уже стоит» и не трогает файлы, а программа другая (заменена вручную) — ставим
-			# пакет начисто.
-			if [ "$INSTALLED" = apk ] && [ "$("$BIN" version 2>/dev/null)" != "$NEW_VERSION" ]; then
-				log "после apk add программа не та ($("$BIN" version 2>/dev/null)) — переустанавливаю пакет начисто"
-				pm_remove_keep_settings
-				apk add --allow-untrusted --no-network "$PKG" >> "$LOG" 2>&1 ||
-					fail "apk не смог поставить пакет" "--format tar"
-			fi
-		else
-			# Та же версия: opkg --force-reinstall удаляет пакет целиком (его prerm выключил бы VPN), поэтому удаляем
-			# сами, сохранив настройки, и ставим заново. Более старая версия (--version) — откат разрешён.
-			if [ "$INSTALLED" = opkg ]; then
-				old_ver=$(opkg status bloom 2>/dev/null | awk '/^Version:/ { print $2 }')
-				new_ver=$(tar -xzOf "$PKG" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null |
-					awk '/^Version:/ { print $2 }')
-				[ -n "$old_ver" ] && [ "$old_ver" = "$new_ver" ] && pm_remove_keep_settings
-			fi
-			opkg install --force-downgrade --force-overwrite "$PKG" >> "$LOG" 2>&1 ||
-				fail "opkg не смог поставить пакет" "--format tar"
-		fi ;;
-	tar)
-		# Переход с пакета на архив.
-		[ "$INSTALLED" = apk ] || [ "$INSTALLED" = opkg ] && pm_remove_keep_settings
-		[ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
-		tar -xzf "$PKG" -C / >> "$LOG" 2>&1 || fail "не удалось распаковать архив (мало места?)"
-		rm -rf /usr/share/bloom/entware  # служба и хук для Entware — OpenWrt они не нужны
-		mkdir -p /etc/bloom
-		echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware
-		rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
-		/etc/init.d/rpcd reload >/dev/null 2>&1 ;;
-esac
+# Переход на архив форка с сохранением настроек.
+case "$INSTALLED" in apk|opkg) pm_remove_keep_settings ;; esac
+[ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
+tar -xzf "$PKG" -C / >> "$LOG" 2>&1 || fail "не удалось распаковать архив (мало места?)"
+rm -rf /usr/share/bloom/entware
+mkdir -p /etc/bloom
+echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
+/etc/init.d/rpcd reload >/dev/null 2>&1
 [ -n "$LOCAL" ] || rm -f "$PKG"
 
 # Установка — явное желание пользоваться: автозапуск включён, служба запущена.
@@ -1137,7 +1058,8 @@ VERSION_NOW=$(/usr/bin/bloom version 2>/dev/null)
 
 LAN_IP=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 say ""
-say "Готово: $VERSION_NOW ($(case "$FMT" in apk) echo "пакет apk" ;; ipk) echo "пакет ipk" ;; *) echo "из архива" ;; esac))"
+record_fork_version
+say "Готово: $VERSION_NOW (из архива)"
 say "Панель Bloom: http://${LAN_IP:-192.168.1.1}:$(panel_port_now) (вход — пароль root роутера)"
 say "Аварийно вернуть обычный интернет: bloom-off"
 say "Удалить: sh /usr/share/bloom/uninstall.sh"

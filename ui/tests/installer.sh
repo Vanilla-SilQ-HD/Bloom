@@ -1,0 +1,85 @@
+#!/bin/sh
+# Linux x86_64. Run only the staged release installer in a disposable, offline namespace.
+set -eu
+cd "$(dirname "$0")/../outputs/release"
+sha256sum -c SHA256SUMS
+exec bwrap --unshare-all --die-with-parent --new-session --uid 0 --gid 0 \
+  --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+  --dir /sbin --ro-bind /usr/bin/true /sbin/fw4 --ro-bind /etc/alternatives /etc/alternatives --dev /dev --proc /proc \
+  --tmpfs /tmp --tmpfs /opt --dir /sys --ro-bind "$PWD" /release \
+  --clearenv --setenv PATH /tmp/tools:/usr/bin:/usr/sbin --chdir /tmp -- /bin/sh -eu <<'TEST'
+mkdir tools
+for cmd in nft uci; do ln -s /usr/bin/true tools/$cmd; done
+cat >tools/uclient-fetch <<'FETCH'
+#!/bin/sh
+set -eu
+test "$4" = "-O"
+echo "$6" >> /tmp/requests
+cp "/release/${6##*/}" "$5"
+FETCH
+chmod +x tools/uclient-fetch
+version=$(awk -F'fork-' '/bloom-x86_64-/ { sub(/\.tar\.gz$/, "", $2); print $2 }' /release/SHA256SUMS)
+pkg="bloom-x86_64-fork-$version.tar.gz"
+base=https://github.com/Vanilla-SilQ-HD/Bloom/releases
+run() {
+  sh /release/install.sh --dry-run "$@" > /tmp/log 2>&1 || { cat /tmp/log; exit 1; }
+  grep -Fq 'Проверка (--dry-run) прошла' /tmp/log
+  test ! -f /usr/bin/bloom
+}
+reject() {
+  reason=$1
+  shift
+  if sh /release/install.sh --dry-run "$@" > /tmp/log 2>&1; then
+    echo "Unexpected acceptance of $*" >&2
+    exit 1
+  fi
+  grep -Fq "$reason" /tmp/log || { cat /tmp/log; exit 1; }
+}
+echo DISTRIB_ARCH=x86_64 >/etc/openwrt_release
+run
+grep -Fq 'Пробный запуск: bloom 0.1.1' /tmp/log
+grep -Fxq "$base/latest/download/SHA256SUMS" requests
+grep -Fxq "$base/download/bloom-v$version/$pkg" requests
+run --version "$version"
+grep -Fxq "$base/download/bloom-v$version/SHA256SUMS" requests
+run --local "/release/$pkg" --version "bloom-v$version"
+reject 'Ожидается версия' --version '../invalid'
+reject 'версия пакета' --version 999.0.0
+reject 'не совпадает с архитектурой' --arch mips
+reject 'ожидается bloom-x86_64' --local "/release/bloom-mips-fork-$version.tar.gz"
+printf 'broken' > "$pkg"
+reject 'нет SHA256SUMS' --local "/tmp/$pkg"
+cp /release/SHA256SUMS .
+reject 'контрольная сумма' --local "/tmp/$pkg"
+cat /release/SHA256SUMS >> SHA256SUMS
+reject 'нужна одна сборка' --local "/tmp/$pkg"
+
+# On low-memory routers the installer checks package metadata without executing the target CPU binary.
+printf '#!/bin/sh\necho "disk 100000 59000 41000 59%% /"\n' > tools/df
+chmod +x tools/df
+for arch in aarch64 armv7 mips mipsel riscv64 x86_64; do
+  case "$arch" in armv7) cpu=arm_cortex-a7_neon ;; mips) cpu=mips_24kc ;; *) cpu=$arch ;; esac
+  echo "DISTRIB_ARCH=$cpu" >/etc/openwrt_release
+  run
+  grep -Fxq "$base/download/bloom-v$version/bloom-$arch-fork-$version.tar.gz" requests
+done
+rm /etc/openwrt_release
+mkdir -p /opt/bin /opt/etc
+printf '#!/bin/sh\necho "arch mipsel-3.4 100"\n' >/opt/bin/opkg
+chmod +x /opt/bin/opkg
+run --local "/release/bloom-mipsel-fork-$version.tar.gz"
+grep -q 'Entware' /tmp/log
+test ! -f /opt/sbin/bloom
+
+# Exercise the Entware copy path in disposable /opt with a native binary and service startup disabled.
+rm tools/df
+printf '#!/bin/sh\necho "arch x86_64-3.4 100"\n' >/opt/bin/opkg
+mkdir -p /opt/etc/bloom
+printf 'ENABLED=no\n' > /opt/etc/bloom/service.conf
+printf '{}\n' > /opt/etc/bloom/settings.json
+sh /release/install.sh --arch x86_64 --local "/release/$pkg" -y >log 2>&1 || { cat log; exit 1; }
+test "$(cat /opt/share/bloom/fork-version)" = "$version"
+test "$(cat /opt/etc/bloom/settings.json)" = '{}'
+/opt/sbin/bloom version | grep -q '^bloom 0.1.1'
+echo "Installer checks passed for Bloom $version"
+TEST

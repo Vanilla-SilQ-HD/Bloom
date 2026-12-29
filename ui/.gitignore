@@ -2,6 +2,7 @@
 /.venv/
 /work/*
 !/work/build.py
+!/work/release.py
 !/work/ui2base.py
 !/work/local2.py
 !/work/pack2.py

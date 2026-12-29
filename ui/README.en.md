@@ -6,9 +6,9 @@ This unofficial fork updates the Russian and English dashboard in the [Bloom Rou
 
 ## GitHub Actions
 
-The [workflow](../.github/workflows/build.yml) runs on pushes that change `ui/` or the workflow itself and on pull requests to `main` with those changes. Once the file is on the default branch, you can [start it manually](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) under **Actions → Build Bloom UI 2 → Run workflow**.
+The [workflow](../.github/workflows/build.yml) checks changes to `ui/`, `install.sh`, `VERSION`, the root `.gitattributes` and the workflow itself. Pull requests to `main` build and verify packages. To test a branch manually, use **Actions → Build Bloom UI 2 → Run workflow**.
 
-The Windows x64 runner uses Python 3.15.3 and a [pinned Zopfli wheel](requirements-ci.txt). Successful push and manual runs keep **Bloom-0.1.1-ui2** under **Artifacts** for 14 days. Pull requests only build and verify the packages. The workflow does not publish releases.
+The Windows x64 runner uses Python 3.15.3 and a [pinned Zopfli wheel](requirements-ci.txt). Push and manual runs keep `Bloom-<version>` in **Artifacts** for 14 days. The Linux [installer tests](tests/installer.sh) run in an offline sandbox with simulated downloads. To repeat them on x86-64 Ubuntu with bubblewrap, run `sh tests/installer.sh` from `ui` after packaging.
 
 After editing translations, test the new packages locally in QEMU before updating the [reference hashes](reference-sha256.txt) from `outputs/SHA256SUMS-ui2.txt`. Any mismatch fails the workflow.
 
@@ -21,6 +21,7 @@ Set-Location ui
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install zopfli==0.4.3
 .\.venv\Scripts\python.exe work/build.py
+.\.venv\Scripts\python.exe work/release.py
 ```
 
 The script downloads the six upstream archives listed in `work/sources.json` and verifies their SHA-256 hashes. To build offline, install the dependency first and save each original archive as `work/bloom-<architecture>.tar.gz`. The builder rejects unexpected hashes and overwrites previous build results.
@@ -40,6 +41,12 @@ npm install --prefix work --no-save playwright-core@1.66.1
 
 The tests launch Bloom with temporary settings and a random password in a loopback-only sandbox. Run `ui2relay.py` only through `multi.sh`. The sandbox provides a sample OpenWrt 24.10.2 release label. Tests cover HTTP responses, browser screens, language switching and strings. They do not cover router installation, VPN operation or real traffic. Results go to `work/<architecture>`. The report and combined ZIP go to `outputs`.
 
-## Distribution
+## Versioning and publication
 
-The [upstream maintainer distributes the service and dashboard as binaries](https://github.com/Loretiks/bloom-router/issues/4#issuecomment-7996636512). Check redistribution terms with the maintainer before publishing modified packages. The build scripts do not publish artifacts.
+1. Set the fork version in [VERSION](../VERSION) to `MAJOR.MINOR.PATCH` without a prefix. Increment major for incompatible changes, minor for new features and patch for fixes. The upstream service version 0.1.1 and the UI 2 translation revision are tracked separately.
+2. Inspect `outputs/release/`. The `work/release.py` script copies six verified archives under versioned fork names without changing their bytes, then adds `install.sh` and `SHA256SUMS`. The manifest contains seven entries. No digital signature is provided.
+3. After checking `main`, create a separate tag matching `VERSION`, for example `bloom-v0.1.0`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
+
+The tag must point to the current tip of `main`. The workflow rejects downgrades and does not overwrite existing releases. Only the publish job receives `contents: write`.
+
+The [upstream maintainer distributes the service and dashboard as binaries](https://github.com/Loretiks/bloom-router/issues/4#issuecomment-7996636512). Confirm redistribution terms with the maintainer before the first public release.

@@ -5,6 +5,7 @@
 </p>
 <p align="center">
   <a href="README.md">Русский</a> · <strong>English</strong> ·
+  <a href="https://github.com/Vanilla-SilQ-HD/Bloom/releases">Releases</a> ·
   <a href="https://github.com/Vanilla-SilQ-HD/Bloom/actions">Builds</a> ·
   <a href="ui/README.en.md">Build locally</a>
 </p>
@@ -23,30 +24,50 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 
 The builder replaces only `app.js`, `index.html` and `i18n/en.json` in the upstream packages. The service and VPN core stay intact. The dashboard still reports version `0.1.1`.
 
-> The [installer](install.sh) downloads upstream Bloom. For UI 2, download a fork build or [build it locally](ui/README.en.md). An upstream update may restore the original dashboard.
+## Install or update the fork
 
-## Download a build
+[VERSION](VERSION) tracks the fork separately. For example, **bloom-v0.1.0** identifies fork **0.1.0** based on Bloom Router **0.1.1**.
 
-1. Sign in to GitHub and find **Build Bloom UI 2** under [Actions](https://github.com/Vanilla-SilQ-HD/Bloom/actions).
-2. Pick a successful push or manual run for your branch. Under **Artifacts**, download **Bloom-0.1.1-ui2**. Artifacts expire after 14 days.
-3. Extract the ZIP and choose the matching `.tar.gz` archive for your router. This build does not include `.ipk` or `.apk` packages.
+Once the first [fork release](https://github.com/Vanilla-SilQ-HD/Bloom/releases) is available, connect to the router over SSH as root. Back up your settings. Download the [installer](install.sh) and check compatibility without installing anything.
+
+```sh
+cd /tmp &&
+wget -O bloom-install.sh https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh &&
+sh /tmp/bloom-install.sh --dry-run
+```
+
+If the check succeeds and the architecture is correct, run the installer.
+
+```sh
+sh /tmp/bloom-install.sh
+```
+
+- Repeat both steps to update. To select a specific release, add `--version 0.1.0` to both `sh` commands.
+- Find the last installed fork version in `/usr/share/bloom/fork-version` on OpenWrt or `/opt/share/bloom/fork-version` on Entware.
+- To remove Bloom and keep your settings, run `sh /tmp/bloom-install.sh --uninstall` while the script is available.
+
+> The fork installs from a tar archive. When migrating from an OpenWrt package, the installer removes that package with apk or opkg and preserves your settings. Bloom’s built-in updater may restore the upstream dashboard. To keep UI 2, disable upstream automatic updates and use the fork installer.
+
+## Choose a package manually
+
+Download `install.sh`, `SHA256SUMS` and one archive from **the same release**. Before the first release or for branch testing, extract the `Bloom-<version>` ZIP from [GitHub Actions](https://github.com/Vanilla-SilQ-HD/Bloom/actions) or [build locally](ui/README.en.md). The fork does not ship `.ipk` or `.apk` packages.
 
 | Processor | Archive |
 | --- | --- |
-| ARM64 / AArch64 | `bloom-aarch64-0.1.1-ui2.tar.gz` |
-| ARMv7 (32-bit) | `bloom-armv7-0.1.1-ui2.tar.gz` |
-| MIPS, big-endian | `bloom-mips-0.1.1-ui2.tar.gz` |
-| MIPS, little-endian | `bloom-mipsel-0.1.1-ui2.tar.gz` |
-| RISC-V (64-bit) | `bloom-riscv64-0.1.1-ui2.tar.gz` |
-| x86-64 / AMD64 | `bloom-x86_64-0.1.1-ui2.tar.gz` |
+| ARM64 / AArch64 | `bloom-aarch64-fork-<version>.tar.gz` |
+| ARMv7 (32-bit) | `bloom-armv7-fork-<version>.tar.gz` |
+| MIPS, big-endian | `bloom-mips-fork-<version>.tar.gz` |
+| MIPS, little-endian | `bloom-mipsel-fork-<version>.tar.gz` |
+| RISC-V (64-bit) | `bloom-riscv64-fork-<version>.tar.gz` |
+| x86-64 / AMD64 | `bloom-x86_64-fork-<version>.tar.gz` |
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
-To verify all six packages, run `sha256sum -c SHA256SUMS-ui2.txt` in the extracted ZIP directory using Linux or Git Bash. The [reference checksums](ui/reference-sha256.txt) are also in the repository.
+Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.1.0.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
 
 ## Build and verification
 
-[GitHub Actions](.github/workflows/build.yml) builds the packages when files in `ui/` or the workflow itself change. Pull requests to `main` run the checks without uploading artifacts. The builder verifies the SHA-256 hashes of the original archives and checks that every byte outside the three dashboard resources in each unpacked archive is unchanged. GitHub Actions then compares all six packages with the reference builds.
+[GitHub Actions](.github/workflows/build.yml) verifies the upstream archives and compares all six packages with the [reference hashes](ui/reference-sha256.txt). Publication requires a separate tag and a passing installer test. [Prepare a release](ui/README.en.md).
 
 The reference builds passed [QEMU and Chrome tests](ui/README.en.md) in both languages. These tests cover login, language switching, navigation and all 256 dashboard resources. They do not cover installation on a physical router or live VPN traffic.
 
