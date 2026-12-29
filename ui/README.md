@@ -2,7 +2,15 @@
 
 [English](README.en.md) · [На главную](../README.md)
 
-Локальный сборщик русской и английской панели для [Bloom Router v0.1.1](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.1). Поддерживаются aarch64, armv7, mips, mipsel, riscv64 и x86_64. Формат пакетов — tar.gz. Проект неофициальный. Архив инструментов содержит план перевода, скрипты сборки и тесты. Исполняемые файлы Bloom и QEMU в него не входят.
+Сборщик русской и английской панели для [Bloom Router v0.1.1](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.1) создаёт пакеты tar.gz для aarch64, armv7, mips, mipsel, riscv64 и x86_64.
+
+## GitHub Actions
+
+[Workflow](../.github/workflows/build.yml) запускается при пуше изменений в `ui/` или в сам workflow, а также для pull request с такими изменениями в `main`. После добавления файла в основную ветку станет доступен [ручной запуск](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) через **Actions → Build Bloom UI 2 → Run workflow**.
+
+На Windows x64 используется Python 3.15.3 и [закреплённая версия Zopfli](requirements-ci.txt). После успешного пуша или ручного запуска архив **Bloom-0.1.1-ui2** доступен в разделе **Artifacts** 14 дней. Для pull request запускаются только сборка и проверки. Релизы автоматически не публикуются.
+
+При изменении переводов сначала проверьте новые пакеты локально в QEMU. После успешных тестов обновите [эталонные суммы](reference-sha256.txt) из `outputs/SHA256SUMS-ui2.txt`. При расхождении сумм workflow останавливается.
 
 ## Сборка
 

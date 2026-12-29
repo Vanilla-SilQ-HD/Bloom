@@ -4,6 +4,14 @@
 
 This unofficial fork updates the Russian and English dashboard in the [Bloom Router v0.1.1 release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.1). The builder produces tar.gz archives for aarch64, armv7, mips, mipsel, riscv64 and x86_64.
 
+## GitHub Actions
+
+The [workflow](../.github/workflows/build.yml) runs on pushes that change `ui/` or the workflow itself and on pull requests to `main` with those changes. Once the file is on the default branch, you can [start it manually](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) under **Actions → Build Bloom UI 2 → Run workflow**.
+
+The Windows x64 runner uses Python 3.15.3 and a [pinned Zopfli wheel](requirements-ci.txt). Successful push and manual runs keep **Bloom-0.1.1-ui2** under **Artifacts** for 14 days. Pull requests only build and verify the packages. The workflow does not publish releases.
+
+After editing translations, test the new packages locally in QEMU before updating the [reference hashes](reference-sha256.txt) from `outputs/SHA256SUMS-ui2.txt`. Any mismatch fails the workflow.
+
 ## Build
 
 Run these commands in PowerShell from the repository root. The reference build used Python 3.15.3.
