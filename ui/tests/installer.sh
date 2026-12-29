@@ -2,8 +2,14 @@
 # Linux x86_64. Run only the staged release installer in a disposable, offline namespace.
 set -eu
 cd "$(dirname "$0")/../outputs/release"
+# The sandbox's root cannot traverse the runner's private home directory.
+stage=$(mktemp -d /tmp/bloom-release.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+cp SHA256SUMS install.sh bloom-*-fork-*.tar.gz "$stage/"
+cd "$stage"
 sha256sum -c SHA256SUMS
-exec bwrap --unshare-all --die-with-parent --new-session --uid 0 --gid 0 \
+bwrap --unshare-all --die-with-parent --new-session --uid 0 --gid 0 \
   --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
   --dir /sbin --ro-bind /usr/bin/true /sbin/fw4 --ro-bind /etc/alternatives /etc/alternatives --dev /dev --proc /proc \
   --tmpfs /tmp --tmpfs /opt --dir /sys --ro-bind "$PWD" /release \
