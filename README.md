@@ -26,9 +26,9 @@ Bloom позволяет управлять VPN на роутере из бра�
 
 ## Установка и обновление форка
 
-Версия форка записана в [VERSION](VERSION). Например, тег **bloom-v0.1.0** относится к форку **0.1.0** на базе Bloom Router **0.1.1**.
+[Bloom 0.1.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/bloom-v0.1.0) — первый стабильный выпуск форка на базе Bloom Router **0.1.1**. Версия форка записана в [VERSION](VERSION).
 
-После публикации первого [релиза форка](https://github.com/Vanilla-SilQ-HD/Bloom/releases) подключитесь к роутеру по SSH с правами root. Сохраните резервную копию настроек. Скачайте [установщик](install.sh) и проверьте совместимость без установки.
+Сохраните резервную копию настроек и подключитесь к роутеру по SSH с правами root. Команды ниже скачивают [установщик последнего стабильного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) и проверяют совместимость без установки.
 
 ```sh
 cd /tmp &&
@@ -50,16 +50,16 @@ sh /tmp/bloom-install.sh
 
 ## Выбор архива вручную
 
-Скачайте `install.sh`, `SHA256SUMS` и один архив из **одного выпуска**. До первого релиза или для тестирования ветки можно распаковать ZIP `Bloom-<версия>` из [GitHub Actions](https://github.com/Vanilla-SilQ-HD/Bloom/actions) или [собрать файлы локально](ui/README.md). Файлы `.ipk` и `.apk` не выпускаются.
+Для **Bloom 0.1.0** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
 
 | Процессор | Архив |
 | --- | --- |
-| ARM64 / AArch64 | `bloom-aarch64-fork-<версия>.tar.gz` |
-| ARMv7, 32 бита | `bloom-armv7-fork-<версия>.tar.gz` |
-| MIPS, big-endian | `bloom-mips-fork-<версия>.tar.gz` |
-| MIPS, little-endian | `bloom-mipsel-fork-<версия>.tar.gz` |
-| RISC-V, 64 бита | `bloom-riscv64-fork-<версия>.tar.gz` |
-| x86-64 / AMD64 | `bloom-x86_64-fork-<версия>.tar.gz` |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-aarch64-fork-0.1.0.tar.gz) |
+| ARMv7, 32 бита | [bloom-armv7-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-armv7-fork-0.1.0.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mips-fork-0.1.0.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mipsel-fork-0.1.0.tar.gz) |
+| RISC-V, 64 бита | [bloom-riscv64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-riscv64-fork-0.1.0.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-x86_64-fork-0.1.0.tar.gz) |
 
 **Для MIPS** уточните порядок байтов по документации прошивки. В диагностике обе версии могут отображаться как `mips`.
 

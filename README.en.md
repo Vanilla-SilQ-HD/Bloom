@@ -26,9 +26,9 @@ The builder replaces only `app.js`, `index.html` and `i18n/en.json` in the upstr
 
 ## Install or update the fork
 
-[VERSION](VERSION) tracks the fork separately. For example, **bloom-v0.1.0** identifies fork **0.1.0** based on Bloom Router **0.1.1**.
+[Bloom 0.1.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/bloom-v0.1.0) is the first stable release of this fork, based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
 
-Once the first [fork release](https://github.com/Vanilla-SilQ-HD/Bloom/releases) is available, connect to the router over SSH as root. Back up your settings. Download the [installer](install.sh) and check compatibility without installing anything.
+Back up your settings and connect to the router over SSH as root. The following commands download the [latest stable installer](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) and check compatibility without installing anything.
 
 ```sh
 cd /tmp &&
@@ -50,16 +50,16 @@ sh /tmp/bloom-install.sh
 
 ## Choose a package manually
 
-Download `install.sh`, `SHA256SUMS` and one archive from **the same release**. Before the first release or for branch testing, extract the `Bloom-<version>` ZIP from [GitHub Actions](https://github.com/Vanilla-SilQ-HD/Bloom/actions) or [build locally](ui/README.en.md). The fork does not ship `.ipk` or `.apk` packages.
+For **Bloom 0.1.0**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
 
 | Processor | Archive |
 | --- | --- |
-| ARM64 / AArch64 | `bloom-aarch64-fork-<version>.tar.gz` |
-| ARMv7 (32-bit) | `bloom-armv7-fork-<version>.tar.gz` |
-| MIPS, big-endian | `bloom-mips-fork-<version>.tar.gz` |
-| MIPS, little-endian | `bloom-mipsel-fork-<version>.tar.gz` |
-| RISC-V (64-bit) | `bloom-riscv64-fork-<version>.tar.gz` |
-| x86-64 / AMD64 | `bloom-x86_64-fork-<version>.tar.gz` |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-aarch64-fork-0.1.0.tar.gz) |
+| ARMv7 (32-bit) | [bloom-armv7-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-armv7-fork-0.1.0.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mips-fork-0.1.0.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mipsel-fork-0.1.0.tar.gz) |
+| RISC-V (64-bit) | [bloom-riscv64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-riscv64-fork-0.1.0.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-x86_64-fork-0.1.0.tar.gz) |
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
