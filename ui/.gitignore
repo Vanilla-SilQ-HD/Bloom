@@ -13,8 +13,11 @@
 !/work/sources.json
 !/work/ui2relay.py
 !/work/multi.sh
+!/work/browser-env.cjs
 !/work/run-multi.cjs
 !/work/extra-multi.cjs
 !/work/check-multi.cjs
 !/work/test-all.py
 !/work/report-multi.py
+/node_modules/
+/tests/__pycache__/

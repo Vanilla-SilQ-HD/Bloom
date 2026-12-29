@@ -47,7 +47,14 @@ const templ=(s)=>{let i=0;return s.replace(/%(?:(\d+)\$)?s|%%/g,(m,p)=>m==='%%'?
    const [_,id,field]=row[2].split(' · ');const c=diag.find(x=>x.id===id);
    let want=expected(row[0])[ix];
    if(row[0]==='D12')want=want.replace(/\d+/,c.message.match(/\d+/)[0]);
-   assert.equal(env.displayCheck(c)[field],want,row[0]+' '+lang)
+   assert.equal(env.displayCheck(c,diag)[field],want,row[0]+' '+lang)
+ }
+ const dns=diag.find(x=>x.id==='dns');
+ for(const other of [[],[{id:'vpn',ok:true,message:'Connected'}],[{id:'vpn',ok:false,message:'VPN is off'}]]){
+   assert.equal(env.displayCheck(dns,other).message,dns.message);
+ }
+ for(const changed of [{...dns,ok:false},{...dns,message:'dnsmasq'}]){
+   assert.equal(env.displayCheck(changed,diag).message,changed.message);
  }
  assert.equal(env.displayCheck({id:'internet',message:'Other status'}).message,'Other status');
  const catalog=parse(folder+'catalog.json');

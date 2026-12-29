@@ -56,7 +56,7 @@ for line,mapping in changes.items():
 js=''.join(lines)
 # Localize values for rendering, leaving the actual service and provider records alone.
 profile={planned['D%02d'%i][2].split(' · ')[1]:pair('D%02d'%i) for i in range(1,5)}
-check(pair('D11')==tuple(planned['D11'][3:5]),'DNS status')
+
 def swap(src,before,after,times=1):
     check(src.count(before)==times,(before,src.count(before)))
     return src.replace(before,after)
@@ -84,9 +84,10 @@ extra="""
 function displayProfile(p){
 return p.builtIn&&!p.fromProvider?(%s[p.id]||p.name):p.name;
 }
-function displayCheck(c){
+function displayCheck(c,checks=[]){
 const title=%s[c.id]||c.title;
 let message=%s[c.id]??c.message;
+if(c.id==='dns'&&c.ok&&%s.includes(c.message)&&checks.some(v=>v.id==='vpn'&&v.ok&&['VPN выключен','VPN is off'].includes(v.message)))message=%s;
 if(c.id==='memory'&&__i18n.lang()==='en'&&typeof message==='string')message=message.replace(/^Free ([0-9.,]+) MB$/,'$1 MB free');
 return {...c,title,message};
 }
@@ -105,11 +106,11 @@ return {...l,title:names[l.id]||l.title,desc:desc||l.desc};
 })}))};
 })};
 }
-"""%(profs,diags,cases(diagmsgs),value_map(descs),value_map(titles),value_map(sources),register(*errtpl),encode(planned['D24'][3:5]),t(24),encode(planned['D25'][3:5]),t(25))
+"""%(profs,diags,cases(diagmsgs),encode(planned['D11'][3:5]),t(11),value_map(descs),value_map(titles),value_map(sources),register(*errtpl),encode(planned['D24'][3:5]),t(24),encode(planned['D25'][3:5]),t(25))
 js=swap(js,'function profileRow(p,r){',extra+'function profileRow(p,r){')
 js=swap(js,'live.name)','displayProfile(live))',2)
 js=swap(js,'esc(p.name) }$'+'{live?', 'esc(displayProfile(p)) }$'+'{live?')
-js=swap(js,"const checks=(d.checks||[]).map((c)=>c.warn","const checks=(d.checks||[]).map(displayCheck).map((c)=>c.warn")
+js=swap(js,"const checks=(d.checks||[]).map((c)=>c.warn","const checks=(d.checks||[]).map(c=>displayCheck(c,d.checks)).map((c)=>c.warn")
 js=swap(js,"this.state.cat=cat;","this.state.cat=displayCatalog(cat);")
 js=swap(js,"this.state.cat=await api.listsCatalog(true);","this.state.cat=displayCatalog(await api.listsCatalog(true));")
 # Keep the fork version supplied by the daemon separate from its upstream base.
@@ -121,7 +122,7 @@ let banner='';
 const r=u.result;""")
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
-check(len(applied)==542 and len(skipped)==12,(len(applied),skipped))
+check(len(applied)==554 and not skipped,(len(applied),skipped))
 fallback={key(pair(n)[0]):pair(n)[1] for n in ('001','002','049','910','911','912','913','914','915','916','917')}
 js=swap(js,"let dict=null;", "let dict=null;\nconst emergency="+encode(fallback)+";")
 js=swap(js,"document.documentElement.lang=current;", """document.documentElement.lang=current;

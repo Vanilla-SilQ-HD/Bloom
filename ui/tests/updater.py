@@ -35,17 +35,18 @@ cookie = ""
 with tarfile.open(package) as archive:
     actual = archive.extractfile("usr/bin/bloom").read()
 assert actual.count(repo.encode()) == 1 and b"Loretiks/bloom-router" not in actual
-# Only a temporary old client sees the local fixture. No HTTP changes are
-# made to the package, its installer or its checksum manifest.
-client = actual
-raw = version.encode()
+# Redirect just the two GitHub endpoints in an in-memory copy of the previous
+# published client. Its version, the candidate and the installer are unchanged.
+baseline, = (release / "previous").glob(f"bloom-{arch}-fork-*.tar.gz")
+previous = baseline.name.split("-fork-")[1].removesuffix(".tar.gz")
+assert tuple(map(int, previous.split("."))) < tuple(map(int, version.split(".")))
+with tarfile.open(baseline) as archive:
+    client = archive.extractfile("usr/bin/bloom").read()
+assert client.count(repo.encode()) == 1
+marker.write_text(previous+"\n")
 for old, new in [
     (b"https://api.github.com/repos/", b"http://127.1:19090/testrepos/"),
     (b"https://github.com/", b"http://127.1:19090/"),
-    (b"\xc6\x40\x04"+raw[4:]+b"\xc7\x00"+raw[:4], b"\xc6\x40\x04" + b"0" + b"\xc7\x00" + b"0.0."),
-    (raw+b"install.sh", b"0.0.0install.sh"),
-    (b"bloom "+raw+b" ", b"bloom 0.0.0 "),
-    (b"Bloom/"+raw, b"Bloom/0.0.0"),
 ]:
     assert len(old) == len(new) and old in client
     client = client.replace(old, new)
@@ -151,18 +152,18 @@ try:
     if auto:
         print(time.strftime("%T"), "waiting for scheduled update, no active panel sessions")
     else:
-        login("0.0.0")
+        login(previous)
         check = api("update/check", {})
         assert check["available"] and check["latest"]["tag"] == tag, check
         started = api("update/install", {})
-        assert started["installing"]["from"] == "0.0.0", started
+        assert started["installing"]["from"] == previous, started
     deadline = time.monotonic() + (1500 if auto else 75)
     state_file = conf / "update-state.json"
     while time.monotonic() < deadline:
         proc.poll()
         if proc.returncode is None and state_file.is_file() and json.loads(state_file.read_text()).get("result"):
             break
-        if marker.is_file():
+        if marker.is_file() and marker.read_text().strip() == version:
             break
         time.sleep(.25 if not auto or len(requests)>1 else 3)
     assert marker.is_file() and marker.read_text().strip() == version, "Installation did not complete"
@@ -179,8 +180,10 @@ try:
     print(time.strftime("%T"), "status after restart",final["result"])
     assert not final["available"] and not final["installing"]
     assert final["result"]["ok"] and final["result"]["auto"] == auto
-    assert final["result"]["version"] == version and final["result"]["from"] == "0.0.0"
-    print("Update, restart and preserved settings verified", version, "auto", auto)
+    assert final["result"]["version"] == version and final["result"]["from"] == previous
+    assert final["latest"]["tag"] == tag
+    assert final["latest"]["url"] == f"https://github.com/{repo}/releases/tag/{tag}"
+    print("Update, restart and preserved settings verified", previous, "->", version, "auto", auto)
 except Exception:
     for log in ["bloom-update/output.log", "bloom-install.log", "daemon.log", "/etc/bloom/update-state.json"]:
         p = Path(log)

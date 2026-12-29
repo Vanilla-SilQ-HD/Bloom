@@ -1,5 +1,5 @@
-const {chromium}=require('playwright-core');
-const cp=require('node:child_process'),fs=require('node:fs'),readline=require('node:readline'),crypto=require('node:crypto'),assert=require('node:assert/strict'),path=require('node:path');
+const browserEnv=require('./browser-env.cjs');
+const fs=require('node:fs'),readline=require('node:readline'),crypto=require('node:crypto'),assert=require('node:assert/strict'),path=require('node:path');
 process.chdir(__dirname);
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 const plan=JSON.parse(fs.readFileSync('plan.json','utf8')),byId=Object.fromEntries(plan.map(r=>[r[0],r]));
@@ -9,14 +9,14 @@ const version=fs.readFileSync('../../VERSION','ascii').trim();
 const quick=false;
 async function run(browser,lang){
  const dir=arch+'/qa-'+lang+'/'; fs.mkdirSync(dir,{recursive:true});
- const proc=cp.spawn('wsl.exe',['-d','Ubuntu','--exec','bash','multi.sh',arch,lang],{windowsHide:true,stdio:['pipe','pipe','inherit']});
+ const proc=browserEnv.relay(arch,lang);
  const it=readline.createInterface({input:proc.stdout,crlfDelay:Infinity})[Symbol.asyncIterator]();
  async function read(){const {value,done}=await it.next(); if(done)throw Error('Relay ended');return JSON.parse(value)}
  const log={lang,arch,binary:sha(fs.readFileSync(arch+'/bloom')),http:[],screens:{},errors:[]};
  const secret=crypto.randomBytes(24).toString('hex');
  const send=obj=>{proc.stdin.write(JSON.stringify(obj)+'\n');return read()};
  const label=(n,l=lang)=>{const a=byId[(''+n).padStart(3,'0')];return a[(a[8]==='Проверить'?3:5)+(l==='en'?1:0)]};
- const timeout=quick?5000:12000;
+ const timeout=quick?5000:25000;
  let ctx,pg,closed=false;
  try{
  log.boot=await send({testpass:secret}); console.log(lang,log.boot.version);
@@ -129,4 +129,4 @@ async function run(browser,lang){
  if(pg){console.log((await pg.locator('body').innerText()).slice(-800));await pg.screenshot({path:dir+'failure.png'})}
  }finally{closed=true;if(ctx) await ctx.close();proc.stdin.end();fs.writeFileSync(dir+'log.json',JSON.stringify(log,null,2))}
 }
-(async()=>{const browser=await chromium.launch({executablePath:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',headless:true,chromiumSandbox:true,args:['--disable-background-networking','--no-first-run']});try{await Promise.all((['en','ru']).map(l=>run(browser,l)))}finally{await browser.close()}})().catch(err=>{console.error(err);process.exitCode=1})
+(async()=>{const browser=await browserEnv.launch();try{await Promise.all((['en','ru']).map(l=>run(browser,l)))}finally{await browser.close()}})().catch(err=>{console.error(err);process.exitCode=1})

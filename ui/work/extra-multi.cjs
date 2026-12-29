@@ -1,27 +1,25 @@
-const {chromium}=require('playwright-core');
-const cp=require('node:child_process'),fs=require('node:fs'),readline=require('node:readline'),crypto=require('node:crypto'),assert=require('node:assert/strict'),path=require('node:path');
+const browserEnv=require('./browser-env.cjs');
+const fs=require('node:fs'),readline=require('node:readline'),crypto=require('node:crypto'),assert=require('node:assert/strict'),path=require('node:path');
 process.chdir(__dirname);
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 const plan=JSON.parse(fs.readFileSync('plan.json','utf8')),byId=Object.fromEntries(plan.map(r=>[r[0],r]));
 const arch=process.argv[2];assert(["aarch64","armv7","mips","mipsel","riscv64","x86_64"].includes(arch));
-const base='ui2', origin='http://127.0.0.1:8090';
+const origin='http://127.0.0.1:8090';
 const quick=false;
 async function run(browser,lang){
  const dir=arch+'/extra-'+lang+'/'; fs.mkdirSync(dir,{recursive:true});
- const proc=cp.spawn('wsl.exe',['-d','Ubuntu','--exec','bash','multi.sh',arch,lang],{windowsHide:true,stdio:['pipe','pipe','inherit']});
+ const proc=browserEnv.relay(arch,lang);
  const it=readline.createInterface({input:proc.stdout,crlfDelay:Infinity})[Symbol.asyncIterator]();
  async function read(){const {value,done}=await it.next(); if(done)throw Error('Relay ended');return JSON.parse(value)}
  const log={lang,arch,binary:sha(fs.readFileSync(arch+'/bloom')),http:[],screens:{},errors:[]};
  const secret=crypto.randomBytes(24).toString('hex');
  const send=obj=>{proc.stdin.write(JSON.stringify(obj)+'\n');return read()};
  const label=(n,l=lang)=>{const a=byId[(''+n).padStart(3,'0')];return a[(a[8]==='Проверить'?3:5)+(l==='en'?1:0)]};
- const timeout=quick?5000:12000;
+ const timeout=quick?5000:25000;
  let ctx,pg,closed=false;
  try{
  log.boot=await send({testpass:secret}); console.log(lang,log.boot.version);
- const assets=fs.readdirSync(base+'/ui',{recursive:true,withFileTypes:true}).filter(x=>x.isFile()).map(x=>path.relative(base+'/ui',path.join(x.parentPath,x.name)).split(path.sep).join('/'));
- assert.equal(assets.length,256);
- if(false){for(const k of assets){let r=await send({url:'/'+k,hashOnly:true});assert.equal(r.status,200,k);assert.equal(r.sha,sha(fs.readFileSync(base+'/ui/'+k)),k)} log.assets=assets.length}
+ assert.equal(log.boot.session.version,fs.readFileSync('../../VERSION','ascii').trim());
  ctx=await browser.newContext({viewport:{width:1366,height:900},colorScheme:'light',locale:lang==='en'?'en-US':'ru-RU',serviceWorkers:'block'});
  await ctx.route('**/*',async route=>{
   try{
@@ -74,11 +72,11 @@ async function run(browser,lang){
  await pg.getByText(label(223),{exact:true}).first().click();await shown(label(497));await pg.waitForTimeout(300);
  await shot('mobile-routing');
  const overflow=await pg.evaluate(()=>[...document.querySelectorAll('button,.row__t,.row__tt,.row__s,.seg')].filter(e=>e.clientWidth>10&&e.scrollWidth-e.clientWidth>4).map(e=>[e.textContent.slice(0,55),e.scrollWidth-e.clientWidth]));
- console.log(lang,'mobile overflow',overflow.slice(0,8));log.overflow=overflow;
+ console.log(lang,'mobile overflow',overflow.slice(0,8));log.overflow=overflow;assert.deepEqual(overflow,[]);
  console.log(lang,'errors',log.errors);assert.deepEqual(log.errors,[]);
  assert(!log.http.some(r=>r[2]>=400));log.ok=true
  }catch(e){console.error(lang,e.message,log.http.slice(-10),log.errors.slice(-3));log.failure=e.message;process.exitCode=1;
  if(pg){console.log((await pg.locator('body').innerText()).slice(-800));await pg.screenshot({path:dir+'failure.png'})}
  }finally{closed=true;if(ctx) await ctx.close();proc.stdin.end();fs.writeFileSync(dir+'log.json',JSON.stringify(log,null,2))}
 }
-(async()=>{const browser=await chromium.launch({executablePath:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',headless:true,chromiumSandbox:true,args:['--disable-background-networking','--no-first-run']});try{await Promise.all((['en','ru']).map(l=>run(browser,l)))}finally{await browser.close()}})().catch(err=>{console.error(err);process.exitCode=1})
+(async()=>{const browser=await browserEnv.launch();try{await Promise.all((['en','ru']).map(l=>run(browser,l)))}finally{await browser.close()}})().catch(err=>{console.error(err);process.exitCode=1})

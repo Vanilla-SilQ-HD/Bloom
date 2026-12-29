@@ -1289,10 +1289,10 @@
     "1l7ribw · app.js 1526, 1680",
     "Название видите только вы.",
     "Only you can see the name.",
-    "Новое название отображается только в Bloom.",
-    "The new name appears only in Bloom.",
-    "Уточнить, какие пользователи панели видят это название.",
-    "Проверить",
+    "Новое название увидят все, у кого есть доступ к панели Bloom.",
+    "Anyone with access to this Bloom panel can see the new name.",
+    "В OpenWrt имя сервера и подписки доступно из второго сеанса. Исходное имя сервера сохраняется.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -3077,10 +3077,10 @@
     "18x8mmu · app.js 2123",
     "Блокировать соединения без VPN",
     "Block connections without VPN",
-    "Блокировать прямой доступ без VPN",
-    "Block direct access without VPN",
-    "",
-    "Проверить",
+    "Блокировать прямой доступ при сбое VPN",
+    "Block direct access if the VPN fails",
+    "Проверено в OpenWrt вместе с 258.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -3089,10 +3089,10 @@
     "ra1syx · app.js 2123",
     "Пока VPN выключен или переподключается, устройства, которые идут через VPN, не выходят в интернет напрямую.",
     "While the VPN is off or reconnecting, devices that use the VPN don’t go online directly.",
-    "Если VPN не подключился или переподключается, устройства в режиме «Через VPN» остаются без доступа в интернет.",
-    "If the VPN fails to connect or is reconnecting, devices set to “Via VPN” lose internet access.",
-    "Проверить отдельно ручное выключение VPN и остановку службы. В README для этих случаев описано разное поведение.",
-    "Проверить",
+    "Если VPN не подключился или служба Bloom остановилась при активном VPN, устройства в режиме «Через VPN» останутся без интернета. Если выключить VPN вручную, блокировка снимется.",
+    "If the VPN can’t connect or Bloom stops while the VPN is on, devices set to “Via VPN” lose internet access. Turning the VPN off manually removes the block.",
+    "В OpenWrt остановка службы при активном VPN блокирует запросы, ручное отключение VPN возвращает прямой доступ.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -3185,10 +3185,10 @@
     "1b6ezsb · app.js 2126",
     "Серверы проверяются раз в минуту. Сервер, который не ответил больше чем на четверть проверок за последние ~15 минут, не выбирается; из остальных — с наименьшим средним пингом.",
     "Servers are checked every minute. A server that missed more than a quarter of the checks over the last ~15 minutes isn't chosen; of the rest, the one with the lowest average ping wins.",
-    "Bloom проверяет серверы каждую минуту. Сервер временно исключается, если за последние 15 минут (примерно) он пропустил больше четверти проверок. Из остальных Bloom выбирает сервер с наименьшим средним пингом.",
-    "Bloom checks servers every minute. It skips servers that missed more than 25% of checks in the last 15 minutes or so, then selects the one with the lowest average latency.",
-    "Сохранено приблизительное окно наблюдения. В режиме «По пингу» интервал другой.",
-    "Проверить",
+    "В режиме «По стабильности» Bloom проверяет серверы каждую минуту. Если примерно за 15 минут сервер пропустил больше четверти проверок, Bloom временно исключает его. Из остальных выбирает сервер с наименьшим средним пингом.",
+    "In Stability mode, Bloom checks servers every minute. It skips servers that missed more than 25% of checks over roughly 15 minutes and selects the one with the lowest average latency.",
+    "Условие autoSelect в app.js отделяет этот режим от «По пингу». Порог взят из описания в исходной панели.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -4433,10 +4433,10 @@
     "enxqk4 · app.js 2312",
     "На Keenetic сервер WireGuard настраивается в самой прошивке: «Интернет» → «Другие подключения» → «WireGuard». Отметьте его здесь — и его клиенты пойдут через Bloom по тем же правилам, что и устройства дома.",
     "On Keenetic, the WireGuard server is set up in the firmware itself: “Internet” → “Other connections” → “WireGuard”. Select it here, and its clients will go through Bloom by the same rules as devices at home.",
-    "На Keenetic настройте сервер в разделе «Интернет → Другие подключения → WireGuard». Выберите его здесь, чтобы применять правила Bloom к трафику клиентов WireGuard.",
-    "On Keenetic, set up the server under “Internet → Other connections → WireGuard”. Select it here to apply Bloom routing rules to WireGuard clients.",
-    "Уточнить названия пунктов в английском интерфейсе Keenetic.",
-    "Проверить",
+    "На Keenetic откройте «Другие подключения» и настройте сервер в разделе WireGuard. Выберите его здесь, чтобы правила Bloom действовали и для клиентов WireGuard.",
+    "On Keenetic, open Other connections and configure the server under WireGuard. Select it here to apply Bloom routing rules to WireGuard clients.",
+    "Название раздела проверено по руководству Keenetic 21243. Речь об интерфейсе WireGuard самой прошивки.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -4925,10 +4925,10 @@
     "1xt9baa · app.js 2380",
     "Звонки Discord при включённом Zapret идут напрямую, а не через VPN.",
     "With Zapret on, Discord calls go directly, not through the VPN.",
-    "При включённом Zapret звонки Discord идут напрямую, без VPN.",
-    "With Zapret enabled, Discord calls bypass the VPN.",
-    "Сверить приоритет с переключателем звонков Discord в маршрутизации.",
-    "Проверить",
+    "Чтобы звонки Discord шли напрямую, отключите «Звонки Discord через VPN» в разделе «Маршрутизация».",
+    "For direct calls, turn off “Discord calls via VPN” under Routing.",
+    "Согласовано с 506–508. Проверен переключатель UDP в профиле «Только списки». Текст не обещает приоритет Zapret.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -5705,10 +5705,10 @@
     "181cdal · app.js 2498",
     "Что идёт мимо VPN",
     "What bypasses the VPN",
-    "Настройки маршрутизации",
-    "Routing settings",
-    "Сверить с ответом команды /routing в боте.",
-    "Проверить",
+    "Сведения о маршрутизации",
+    "Routing information",
+    "Справка по команде /routing. Не предполагает изменение настроек или конкретный формат ответа бота.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -9557,10 +9557,10 @@
     "lr9zso · app.js 3274",
     "Сбой провайдера: всё идёт через VPN",
     "ISP failure: everything goes via VPN",
-    "Сбой прямого доступа. Трафик временно идёт через VPN.",
-    "Direct access is unavailable. Traffic is temporarily using the VPN.",
-    "",
-    "Проверить",
+    "Сбой прямого доступа. Сайты в режиме «Напрямую» временно открываются через VPN.",
+    "Direct access is unavailable. Sites set to “Direct” are temporarily using the VPN.",
+    "Статус np.outage. Уточнена область действия по описанию функции в 807 и README оригинала.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -9653,10 +9653,10 @@
     "1fya6hv · app.js 3282",
     "Всё через VPN, пока провайдер сбоит",
     "Everything via VPN while the ISP fails",
-    "Использовать VPN при сбое прямого доступа",
-    "Use VPN when direct access fails",
-    "",
-    "Проверить",
+    "Переключать сайты на VPN при сбое прямого доступа",
+    "Switch sites to the VPN if direct access fails",
+    "Настройка outageVpn относится к сайтам с прямым доступом при работающем VPN.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -10337,10 +10337,10 @@
     "mq1o9w · app.js 3353",
     "Всё напрямую, через VPN — только подключённые списки и свои правила «Через VPN»",
     "Everything direct; only connected lists and your “Via VPN” rules go through the VPN",
-    "По умолчанию трафик идёт напрямую. VPN используется для списков и своих правил с действием «Через VPN».",
-    "Traffic goes directly by default. Only lists and custom rules set to “Via VPN” use the VPN.",
-    "Проверить приоритет действий «Блокировать» и «Напрямую» для списков.",
-    "Проверить",
+    "По умолчанию трафик идёт напрямую. Списки и свои правила определяют, что отправлять через VPN или блокировать.",
+    "Traffic goes directly by default. Lists and custom rules determine what goes through the VPN and what gets blocked.",
+    "В OpenWrt проверены маршрут по умолчанию и отдельные правила «Через VPN», «Блокировать» и «Напрямую». Порядок при конфликте не заявлен.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -10938,9 +10938,9 @@
     "Панель и настройки роутера открыты любому устройству в сети. Задайте пароль в LuCI: Система → Администрирование.",
     "The panel and the router settings are open to any device on the network. Set a password in LuCI: System → Administration.",
     "Любое устройство в вашей сети может открыть панель. Задайте пароль панели или роутера. В OpenWrt пароль роутера задаётся в LuCI → Система → Администрирование.",
-    "Any device on your network can access the panel. Set a panel or router password. On OpenWrt, set the router password in LuCI → System → Administration.",
-    "LuCI относится к OpenWrt. Универсальная подсказка должна учитывать другие платформы.",
-    "Проверить",
+    "Anyone on your network can open the panel. Set a panel or router password. On OpenWrt, set the router password in LuCI → System → Administration.",
+    "Показ при passwordRequired=false. Путь LuCI явно помечен как вариант для OpenWrt.",
+    "Уточнение",
     "RU + EN"
   ],
   [
@@ -11333,10 +11333,10 @@
     "/api/diagnostics · dns · message",
     "Отвечает Bloom — через VPN",
     "Answered by Bloom — through the VPN",
-    "Bloom обрабатывает DNS-запросы. VPN выключен.",
-    "Bloom is handling DNS queries. The VPN is off.",
-    "В тесте служба одновременно сообщила, что DNS идёт через VPN и что VPN выключен. Предложенный вариант относится к выключенному VPN. Проверить логику статуса до замены.",
-    "Проверить",
+    "По данным Bloom, DNS работает. VPN выключен.",
+    "Bloom reports that DNS is working. The VPN is off.",
+    "Только при одновременных известных ответах DNS и VPN в одной диагностике. Прочие статусы, включая dnsmasq, сохраняются.",
+    "Уточнение",
     "RU + EN"
   ],
   [
