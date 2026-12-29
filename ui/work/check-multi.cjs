@@ -1,0 +1,69 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const acorn=require('internal/deps/acorn/acorn/dist/acorn'),walk=require('internal/deps/acorn/acorn-walk/dist/walk');
+process.chdir(__dirname);
+const read=f=>fs.readFileSync(f,'utf8'),parse=f=>JSON.parse(read(f));
+const rows=parse('plan.json'), en=parse('ui2/ui/i18n/en.json'),js=read('ui2/ui/app.js'),old=read('before/ui/app.js');
+const orig=rows.slice(0,934),keyed=Object.fromEntries(rows.map(r=>[r[0],r])),byText=Object.fromEntries(orig.map(r=>[r[3],r]));
+const expected=n=>{const r=keyed[n];return r[8]==='Проверить'?r.slice(3,5):r.slice(5,7)};
+const overrides={2370:'D37',3839:'D36',2559:'D38',3202:'D38'};
+const sourceCode=js.slice(js.indexOf('const __i18n'),js.indexOf('const __api'))+'const {t}=__i18n;\n'+js.slice(js.indexOf('function displayProfile'),js.indexOf('function profileRow('))+';this.loc=__i18n';
+const env={document:{documentElement:{}},localStorage:{setItem(){}},fetch:async()=>({ok:true,json:async()=>en})};
+vm.runInNewContext(sourceCode,env,{timeout:1000});
+const decode=(s,l)=>{const a=acorn.parse(s,{ecmaVersion:'latest',sourceType:'module',locations:true});let result=[];
+walk.full(a,n=>{if(n.type==='Literal'&&typeof n.value==='string'&&(/[\u0400-\u04ff]/.test(n.value)||Object.hasOwn(byText,n.value)))
+ result.push([n.loc.start.line,n.value])});
+return result};
+const stripped=js.replace(js.slice(js.indexOf('function displayProfile'),js.indexOf('function profileRow(')),'');
+const before=decode(old),after=decode(stripped);
+assert.equal(before.length,after.length);
+let seen=new Set(),cases=0;
+for(let i=0;i<before.length;i++){
+ const [l,s]=before[i],r=byText[s];
+ if(!r){assert.equal(s,after[i][1]);continue}
+ let n=r[0];if(overrides[l]&&keyed[overrides[l]][3]===s)n=overrides[l];
+ if(n==='571'&&l!==3103){assert.equal(s,after[i][1]);continue}
+ assert.equal(after[i][1],expected(n)[0],n+' line '+l);
+ cases++;seen.add(n);
+}
+assert.equal(seen.size,937);
+const templ=(s)=>{let i=0;return s.replace(/%(?:(\d+)\$)?s|%%/g,(m,p)=>m==='%%'?'%':'V'+(p||++i))};
+(async()=>{
+ for(const lang of ['ru','en']){
+ const ix=lang==='ru'?0:1;
+ await env.loc.setLang(lang);
+ for(const n of seen){
+    const pair=expected(n);
+    assert.equal(env.loc.t(pair[0],'V1','V2','V3','V4','V5'),templ(pair[ix]),n+' '+lang)
+ }
+ const folder=process.argv[2]+'/qa-'+lang+'/';
+ const prof=parse(folder+'routing.json').profiles;
+ for(const n of ['D01','D02','D03','D04']){
+   const p=prof.find(p=>p.id===keyed[n][2].split(' · ')[1]);
+   assert.equal(env.displayProfile(p),expected(n)[ix]);
+   assert.equal(env.displayProfile({...p,name:'Personal profile',fromProvider:true}), 'Personal profile')
+ }
+ const diag=parse(folder+'diagnostics.json').checks;
+ for(const row of rows.slice(938,946)){
+   const [_,id,field]=row[2].split(' · ');const c=diag.find(x=>x.id===id);
+   let want=expected(row[0])[ix];
+   if(row[0]==='D12')want=want.replace(/\d+/,c.message.match(/\d+/)[0]);
+   assert.equal(env.displayCheck(c)[field],want,row[0]+' '+lang)
+ }
+ assert.equal(env.displayCheck({id:'internet',message:'Other status'}).message,'Other status');
+ const catalog=parse(folder+'catalog.json');
+ const transformed=env.displayCatalog(catalog);
+ for(const row of rows.filter(r=>/^D(1[3-9]|2\d|3[0-5]|4[01])$/.test(r[0]))){
+ const get=v=>row[2].split(' · ').at(-1).split('.').reduce((a,k)=>a[k],v);
+ let want=expected(row[0])[ix],actual=get(transformed);
+ if(['D40','D41'].includes(row[0])){
+    const domain=get(catalog).match(/: ([^ ]+) —/)[1];
+    want=want.replace(/raw\.githubusercontent\.com|ghproxy\.net/,domain);
+ }
+ assert.equal(actual,want,row[0]+' '+lang);
+ }
+ assert(read('ui2/ui/index.html').includes(expected('D39')[ix]));
+ const shown=fs.readdirSync(folder).filter(f=>f.endsWith('.txt')&&!f.startsWith('switch-'));
+ for(const f of shown){let txt=read(folder+f);assert(!/%(?:\d+\$)?s/.test(txt),f);if(lang==='en')for(const line of txt.split('\n'))if(/[а-яё]/i.test(line)&&line!=='Русский')console.log(f,'Cyrillic',line.slice(0,120))}
+ console.log(lang,'OK',seen.size,'static / split keys,',cases,'references, 38 other cases')
+ }
+})().catch(err=>{console.error(err);process.exitCode=1});

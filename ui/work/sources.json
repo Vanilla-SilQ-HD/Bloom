@@ -1,0 +1,26 @@
+{
+  "aarch64": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-aarch64-0.1.1.tar.gz",
+    "sha256": "198f46569a6228f56eaafd8ee5ac48428cd5d0b2aafb0b6d847fe98f456c575a"
+  },
+  "armv7": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-armv7-0.1.1.tar.gz",
+    "sha256": "8e58dff0b93490033e81902fe52df8b46ef8affacb7c068ff7f8a9771de35888"
+  },
+  "mips": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-mips-0.1.1.tar.gz",
+    "sha256": "64227464a54d32a0f82b6dce3bd7afbec8f21e1992c1f4f159e114ba4ad3af91"
+  },
+  "mipsel": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-mipsel-0.1.1.tar.gz",
+    "sha256": "89e800a003695714a4bee203b1195acd9d70a6f1855a550a721e490b868b5ba7"
+  },
+  "riscv64": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-riscv64-0.1.1.tar.gz",
+    "sha256": "342926338bdf6ebb736f771ace172093c2517764bf7df313cda5cb039e929034"
+  },
+  "x86_64": {
+    "url": "https://github.com/Loretiks/bloom-router/releases/download/v0.1.1/bloom-x86_64-0.1.1.tar.gz",
+    "sha256": "9d4167085dbc70eb379346dedb144d06ffecff59905643b54514bc034119040b"
+  }
+}

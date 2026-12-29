@@ -4,6 +4,9 @@
 
 <h1 align="center">Bloom for routers</h1>
 
+> **Bloom · unofficial fork with a Russian and English dashboard.** [Build and test UI 2](ui/README.en.md) for six architectures using [v0.1.1](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.1).
+> The installer and release links below point to the upstream version of Bloom. An upstream update may replace the modified dashboard.
+
 <p align="center">
   A VPN for the whole home: TV, console, laptops and guests' phones go through the VPN<br>
   without an app on each device. Managed in the browser, just like the Bloom app.
