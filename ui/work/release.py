@@ -3,9 +3,9 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 import shutil
 import tempfile
+from fork import VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / "ui"
@@ -14,11 +14,9 @@ ARCHS = ("aarch64", "armv7", "mips", "mipsel", "riscv64", "x86_64")
 
 
 def package(tag=None):
-    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
-        raise ValueError("VERSION must be a stable MAJOR.MINOR.PATCH")
-    if tag is not None and tag != f"bloom-v{version}":
-        raise ValueError(f"Expected tag bloom-v{version}, got {tag!r}")
+    version = VERSION
+    if tag is not None and tag != f"v{version}":
+        raise ValueError(f"Expected tag v{version}, got {tag!r}")
 
     packages = json.loads((UI / "work/packages.json").read_text(encoding="utf-8"))
     reference = (UI / "reference-sha256.txt").read_text(encoding="ascii").splitlines()
@@ -34,6 +32,8 @@ def package(tag=None):
         (stage / "install.sh").write_bytes(installer)
         sums = []
         for arch in ARCHS:
+            if packages[arch].get("version") != version:
+                raise ValueError(f"Rebuild {arch} with VERSION {version}")
             source = packages[arch]["name"]
             if source != f"bloom-{arch}-0.1.1-ui2.tar.gz":
                 raise ValueError(f"Unexpected input for {arch}")

@@ -112,9 +112,16 @@ js=swap(js,'esc(p.name) }$'+'{live?', 'esc(displayProfile(p)) }$'+'{live?')
 js=swap(js,"const checks=(d.checks||[]).map((c)=>c.warn","const checks=(d.checks||[]).map(displayCheck).map((c)=>c.warn")
 js=swap(js,"this.state.cat=cat;","this.state.cat=displayCatalog(cat);")
 js=swap(js,"this.state.cat=await api.listsCatalog(true);","this.state.cat=displayCatalog(await api.listsCatalog(true));")
+# Keep the fork version supplied by the daemon separate from its upstream base.
+js=swap(js,"d.version||store.session.version||'—'),d.engineVersion",
+        "d.version||store.session.version||'—'),R.kv('Bloom Router','0.1.1'),d.engineVersion")
+js=swap(js,"let banner='';\nconst r=u.result;",
+        """rows.push('<a class="row" href="https://github.com/Vanilla-SilQ-HD/Bloom/releases" target="_blank" rel="noopener noreferrer">'+icon('external-link')+text('Vanilla-SilQ-HD/Bloom')+icon('chevron-right','row__chev')+'</a>');
+let banner='';
+const r=u.result;""")
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
-check(len(applied)==540 and len(skipped)==12,(len(applied),skipped))
+check(len(applied)==542 and len(skipped)==12,(len(applied),skipped))
 fallback={key(pair(n)[0]):pair(n)[1] for n in ('001','002','049','910','911','912','913','914','915','916','917')}
 js=swap(js,"let dict=null;", "let dict=null;\nconst emergency="+encode(fallback)+";")
 js=swap(js,"document.documentElement.lang=current;", """document.documentElement.lang=current;

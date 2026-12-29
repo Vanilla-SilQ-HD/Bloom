@@ -3,7 +3,7 @@ import json, subprocess, sys, secrets, time, base64, http.client, gzip, hashlib,
 lang=sys.argv[1]
 assert lang in ("ru","en")
 Path('/etc/openwrt_release').write_text('DISTRIB_RELEASE=24.10.2\n')
-Path('/etc/bloom/settings.json').write_text(json.dumps({'language':lang}))
+Path('/etc/bloom/settings.json').write_text(json.dumps({'language':lang,'autoUpdate':False}))
 assert set(l.split(':')[0].strip() for l in Path('/proc/net/dev').read_text().splitlines()[2:])=={'lo'}
 version=subprocess.check_output(['/qemu','/bloom','version']).decode().strip()
 secret=json.loads(sys.stdin.readline())['testpass']
@@ -32,7 +32,7 @@ try:
         path=entry['url']
         method=entry.get('method','GET')
         assert re.fullmatch(r'/[a-zA-Z0-9_./?=&%-]*',path) and '..' not in path
-        assert method=='GET' or (method=='POST' and path in ['/api/login','/api/logout']) or (method=='PUT' and path=='/api/settings' and json.loads(entry['body']) in [{'language':'ru'},{'language':'en'}])
+        assert method=='GET' or (method=='POST' and path in ['/api/login','/api/logout']) or (method=='PUT' and path=='/api/settings' and json.loads(entry['body']) in [{'language':'ru'},{'language':'en'},{'autoUpdate':True},{'autoUpdate':False}])
         headers={'Accept-Encoding':'gzip','Origin':'http://127.0.0.1:8090','Referer':'http://127.0.0.1:8090/','Content-Type':'application/json'}
         if entry.get('cookie'):headers['Cookie']=entry['cookie']
         c=http.client.HTTPConnection('127.0.0.1',8090,timeout=60)

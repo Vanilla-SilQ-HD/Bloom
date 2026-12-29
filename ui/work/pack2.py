@@ -12,14 +12,12 @@ for name in edited:
     blob=blob[:3]+b'\x10'+blob[4:10]+b'Bloom UI 2'[:gap-1].ljust(gap-1)+b'\0'+blob[10:]
     check(len(blob)==size and gzip.decompress(blob)==raw,name)
     data[base+pos:base+pos+size]=blob
-target.write_bytes(gzip.compress(data,compresslevel=9,mtime=0))
-actual=gzip.decompress(target.read_bytes())
-with tarfile.open(target,'r:gz') as f:
+with tarfile.open(fileobj=io.BytesIO(data),mode='r:') as f:
     binary=f.extractfile('usr/bin/bloom').read()
 result=table(binary)
 check(result.keys()==original.keys(),'files')
 check(sorted(k for k in result if result[k]!=original[k])==sorted(edited),"asset diff")
-restored=bytearray(actual)
+restored=bytearray(data)
 for name in edited:
     pos,size,content=result[name]
     check(content==(folder/'ui'/name).read_bytes(),name)
@@ -33,6 +31,4 @@ with zipfile.ZipFile(out/'bloom-ui-0.1.1-ui2.zip','w') as archive:
         dest.parent.mkdir(parents=True,exist_ok=True)
         dest.write_bytes(content)
         archive.writestr(zipfile.ZipInfo(name),content,compress_type=zipfile.ZIP_DEFLATED)
-h=hashlib.sha256(target.read_bytes()).hexdigest()
-(out/'bloom-mips-0.1.1-ui2.sha256').write_text(h+'  '+target.name+'\n',encoding='ascii')
-print('verified',len(result),'resources, changes limited to',edited,'SHA256',h)
+print('verified UI template',len(result),'resources, changes limited to',edited)

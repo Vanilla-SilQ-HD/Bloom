@@ -43,12 +43,15 @@ reject() {
 }
 echo DISTRIB_ARCH=x86_64 >/etc/openwrt_release
 run
-grep -Fq 'Пробный запуск: bloom 0.1.1' /tmp/log
+grep -Fq "Пробный запуск: bloom $version " /tmp/log
 grep -Fxq "$base/latest/download/SHA256SUMS" requests
-grep -Fxq "$base/download/bloom-v$version/$pkg" requests
+grep -Fxq "$base/download/v$version/$pkg" requests
 run --version "$version"
-grep -Fxq "$base/download/bloom-v$version/SHA256SUMS" requests
-run --local "/release/$pkg" --version "bloom-v$version"
+grep -Fxq "$base/download/v$version/SHA256SUMS" requests
+run --local "/release/$pkg" --version "v$version"
+reject 'версия пакета' --version bloom-v0.1.0
+grep -Fxq "$base/download/bloom-v0.1.0/SHA256SUMS" requests
+reject 'Ожидается версия' --version "bloom-v$version"
 reject 'Ожидается версия' --version '../invalid'
 reject 'версия пакета' --version 999.0.0
 reject 'не совпадает с архитектурой' --arch mips
@@ -59,6 +62,11 @@ cp /release/SHA256SUMS .
 reject 'контрольная сумма' --local "/tmp/$pkg"
 cat /release/SHA256SUMS >> SHA256SUMS
 reject 'нужна одна сборка' --local "/tmp/$pkg"
+# A valid digest and a matching architecture alone cannot identify the release.
+renamed=bloom-x86_64-fork-99.0.0.tar.gz
+cp "/release/$pkg" "$renamed"
+sha256sum "$renamed" > SHA256SUMS
+reject 'версия программы не совпадает' --local "/tmp/$renamed"
 
 # On low-memory routers the installer checks package metadata without executing the target CPU binary.
 printf '#!/bin/sh\necho "disk 100000 59000 41000 59%% /"\n' > tools/df
@@ -67,7 +75,7 @@ for arch in aarch64 armv7 mips mipsel riscv64 x86_64; do
   case "$arch" in armv7) cpu=arm_cortex-a7_neon ;; mips) cpu=mips_24kc ;; *) cpu=$arch ;; esac
   echo "DISTRIB_ARCH=$cpu" >/etc/openwrt_release
   run
-  grep -Fxq "$base/download/bloom-v$version/bloom-$arch-fork-$version.tar.gz" requests
+  grep -Fxq "$base/download/v$version/bloom-$arch-fork-$version.tar.gz" requests
 done
 rm /etc/openwrt_release
 mkdir -p /opt/bin /opt/etc
@@ -82,10 +90,16 @@ rm tools/df
 printf '#!/bin/sh\necho "arch x86_64-3.4 100"\n' >/opt/bin/opkg
 mkdir -p /opt/etc/bloom
 printf 'ENABLED=no\n' > /opt/etc/bloom/service.conf
-printf '{}\n' > /opt/etc/bloom/settings.json
+printf '{"autoUpdate":false,"language":"en"}\n' > /opt/etc/bloom/settings.json
+printf '{"latest":{"url":"https://github.com/Loretiks/bloom-router/releases/tag/v9.9.9"}}\n' > /opt/etc/bloom/update-state.json
 sh /release/install.sh --arch x86_64 --local "/release/$pkg" -y >log 2>&1 || { cat log; exit 1; }
 test "$(cat /opt/share/bloom/fork-version)" = "$version"
-test "$(cat /opt/etc/bloom/settings.json)" = '{}'
-/opt/sbin/bloom version | grep -q '^bloom 0.1.1'
+test "$(cat /opt/etc/bloom/settings.json)" = '{"autoUpdate":false,"language":"en"}'
+test ! -e /opt/etc/bloom/update-state.json
+test "$(/opt/sbin/bloom version | cut -d' ' -f2)" = "$version"
+printf '{"latest":{"url":"%s/tag/v%s"}}\n' "$base" "$version" > /tmp/expected
+cp /tmp/expected /opt/etc/bloom/update-state.json
+sh /release/install.sh --arch x86_64 --local "/release/$pkg" --version "v$version" -y >log 2>&1 || { cat log; exit 1; }
+cmp /tmp/expected /opt/etc/bloom/update-state.json
 echo "Installer checks passed for Bloom $version"
 TEST

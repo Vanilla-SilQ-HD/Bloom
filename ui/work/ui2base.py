@@ -11,7 +11,6 @@ import zipfile
 src = Path("work/bloom-mips.tar.gz")
 out = Path("outputs")
 out.mkdir(exist_ok=True)
-target = out / "bloom-mips-0.1.1-ui2.tar.gz"
 orig_sha = "64227464a54d32a0f82b6dce3bd7afbec8f21e1992c1f4f159e114ba4ad3af91"
 path = 'i18n/en.json'
 

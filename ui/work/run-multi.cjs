@@ -5,6 +5,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 const plan=JSON.parse(fs.readFileSync('plan.json','utf8')),byId=Object.fromEntries(plan.map(r=>[r[0],r]));
 const arch=process.argv[2];assert(["aarch64","armv7","mips","mipsel","riscv64","x86_64"].includes(arch));
 const base='ui2', origin='http://127.0.0.1:8090';
+const version=fs.readFileSync('../../VERSION','ascii').trim();
 const quick=false;
 async function run(browser,lang){
  const dir=arch+'/qa-'+lang+'/'; fs.mkdirSync(dir,{recursive:true});
@@ -19,6 +20,8 @@ async function run(browser,lang){
  let ctx,pg,closed=false;
  try{
  log.boot=await send({testpass:secret}); console.log(lang,log.boot.version);
+ assert.equal(log.boot.session.version,version);
+ assert.equal(log.boot.version.split(' ')[1],version);
  const assets=fs.readdirSync(base+'/ui',{recursive:true,withFileTypes:true}).filter(x=>x.isFile()).map(x=>path.relative(base+'/ui',path.join(x.parentPath,x.name)).split(path.sep).join('/'));
  assert.equal(assets.length,256);
  if(!quick){for(const k of assets){let r=await send({url:'/'+k,hashOnly:true});assert.equal(r.status,200,k);assert.equal(r.sha,sha(fs.readFileSync(base+'/ui/'+k)),k)} log.assets=assets.length}
@@ -58,12 +61,42 @@ async function run(browser,lang){
  assert.equal(await pg.locator('.login__sub').innerText(),label(910));
  assert.equal(await pg.locator('#pw').getAttribute('placeholder'),label(913));
  assert.equal(await pg.locator('#loginBtn').innerText(),label(914));
+ assert.equal(await pg.locator('.login__ver').innerText(),'Bloom '+version);
  await shown(label(915)); await shot('login');
  await pg.setViewportSize({width:390,height:844});await shot('mobile');
  await pg.setViewportSize({width:1366,height:900});
  await pg.locator('#pw').fill(secret);await pg.locator('#loginBtn').click();
  await pg.locator('.dk-nav').waitFor();
+ const forkLabel=label(737).replace('%s',version);
+ assert((await pg.locator('.dk-side__foot').innerText()).includes(forkLabel));
  await shot('overview'); console.log(lang,'logged in');
+ await screen('about',252);
+ await shown(label(769));
+ const about=await shot('about',true);
+ assert(about.includes(label(774))&&about.includes('Bloom Router')&&about.includes('0.1.1'));
+ assert.equal(await pg.locator('.about .t-sub').innerText(),forkLabel);
+ assert(about.includes(label(689)));
+ assert.equal(await pg.getByRole('link',{name:'Vanilla-SilQ-HD/Bloom'}).getAttribute('href'),
+              'https://github.com/Vanilla-SilQ-HD/Bloom/releases');
+ const toggle=pg.locator('[data-act=updAuto]');
+ assert.equal(await toggle.getAttribute('aria-checked'),'false');
+ for(const enabled of [true,false]){
+   const saved=pg.waitForResponse(r=>r.url()===origin+'/api/settings'&&r.request().method()==='PUT');
+   await toggle.click();
+   assert.equal((await (await saved).json()).autoUpdate,enabled);
+   const update=await pg.evaluate(async()=>await (await fetch('/api/update')).json());
+   assert.equal(update.current,version);assert.equal(update.autoUpdate,enabled);
+   assert.equal(await toggle.getAttribute('aria-checked'),String(enabled));
+ }
+ await pg.goto(origin+'/#/');
+ await pg.setViewportSize({width:390,height:844});await pg.waitForTimeout(500);
+ await pg.locator('[data-act=settings]').first().click();
+ await pg.locator('[data-act=push][data-v=about]').first().click();
+ await shown(label(769));await pg.waitForTimeout(300);
+ assert((await shot('mobile-about',true)).includes('Vanilla-SilQ-HD/Bloom'));
+ assert.equal(await pg.locator('.about .t-sub').innerText(),forkLabel);
+ await pg.setViewportSize({width:1366,height:900});
+ await pg.waitForTimeout(400);
  for(let [page,title,id] of [['routing',222,'D01'],['diagnostics',44,'D05'],['tunnel',868,280],['backup',869,708],['connection',218,266],['telegram',null,448],['zapret',null,404],['monitor',226,347],['appearance',242,243]]){
   if(title)await screen(page,title);else {await pg.goto(origin+'/#/'+page); await pg.waitForTimeout(450)}
   await shown(label(id));const tx=await shot(page);

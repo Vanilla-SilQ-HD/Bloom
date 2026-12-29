@@ -18,15 +18,26 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 
 ## What changed in UI 2
 
-- We made 540 edits. For example, the dashboard now explains the order in which Bloom checks rules and where each routing profile sends traffic.
+- We made 542 edits. For example, the dashboard now explains the order in which Bloom checks rules and where each routing profile sends traffic.
 - Built-in profile names, diagnostic messages and list descriptions follow the dashboard language. Custom profiles keep their original names.
 - We left 12 strings unchanged pending review. The [translation plan](ui/work/plan.json) records each decision.
 
-The builder replaces only `app.js`, `index.html` and `i18n/en.json` in the upstream packages. The service and VPN core stay intact. The dashboard still reports version `0.1.1`.
+## Version and updates
+
+**About** lists the installed fork version, the upstream Bloom Router release and the VPN engine version separately. The sign-in screen and Diagnostics also show the fork version.
+
+Starting with **Bloom 0.2.0**, the dashboard checks [Vanilla-SilQ-HD/Bloom releases](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Select **Check for updates** to check manually. To install updates overnight, enable **Install updates automatically**. The installation window runs from 03:00 to 06:00 in the router’s local time. Updates preserve your preference.
+
+<details>
+<summary>About on a phone</summary>
+<p><img src="docs/screenshots/ui2-about-en.png" width="340" alt="Fork, Bloom Router and VPN core versions, the automatic update setting and the releases link"></p>
+</details>
+
+> **Coming from upstream or Bloom 0.1.0?** Run the new installer once using the steps below. The built-in updater in those versions still checks the upstream repository.
 
 ## Install or update the fork
 
-[Bloom 0.1.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/bloom-v0.1.0) is the first stable release of this fork, based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
+[Bloom 0.2.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.0) is based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
 
 Back up your settings and connect to the router over SSH as root. The following commands download the [latest stable installer](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) and check compatibility without installing anything.
 
@@ -42,34 +53,34 @@ If the check succeeds and the architecture is correct, run the installer.
 sh /tmp/bloom-install.sh
 ```
 
-- Repeat both steps to update. To select a specific release, add `--version 0.1.0` to both `sh` commands.
+- To install a specific release, add `--version 0.2.0` to both `sh` commands.
 - Find the last installed fork version in `/usr/share/bloom/fork-version` on OpenWrt or `/opt/share/bloom/fork-version` on Entware.
 - To remove Bloom and keep your settings, run `sh /tmp/bloom-install.sh --uninstall` while the script is available.
 
-> The fork installs from a tar archive. When migrating from an OpenWrt package, the installer removes that package with apk or opkg and preserves your settings. Bloom’s built-in updater may restore the upstream dashboard. To keep UI 2, disable upstream automatic updates and use the fork installer.
+> The fork installs from a tar archive. When migrating from an OpenWrt package, the installer removes that package with apk or opkg and preserves your settings.
 
 ## Choose a package manually
 
-For **Bloom 0.1.0**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
+For **Bloom 0.2.0**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
 
 | Processor | Archive |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-aarch64-fork-0.1.0.tar.gz) |
-| ARMv7 (32-bit) | [bloom-armv7-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-armv7-fork-0.1.0.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mips-fork-0.1.0.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-mipsel-fork-0.1.0.tar.gz) |
-| RISC-V (64-bit) | [bloom-riscv64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-riscv64-fork-0.1.0.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.1.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/bloom-v0.1.0/bloom-x86_64-fork-0.1.0.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-aarch64-fork-0.2.0.tar.gz) |
+| ARMv7 (32-bit) | [bloom-armv7-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-armv7-fork-0.2.0.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mips-fork-0.2.0.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mipsel-fork-0.2.0.tar.gz) |
+| RISC-V (64-bit) | [bloom-riscv64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-riscv64-fork-0.2.0.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-x86_64-fork-0.2.0.tar.gz) |
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
-Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.1.0.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
+Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.0.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
 
 ## Build and verification
 
 [GitHub Actions](.github/workflows/build.yml) verifies the upstream archives and compares all six packages with the [reference hashes](ui/reference-sha256.txt). Publication requires a separate tag and a passing installer test. [Prepare a release](ui/README.en.md).
 
-The reference builds passed [QEMU and Chrome tests](ui/README.en.md) in both languages. These tests cover login, language switching, navigation and all 256 dashboard resources. They do not cover installation on a physical router or live VPN traffic.
+The reference builds passed [QEMU and Chrome tests](ui/README.en.md) in both languages. These tests cover login, language switching, navigation, the fork version, the automatic update setting and all 256 dashboard resources. A separate x86-64 test uses an offline GitHub fixture to verify installation through the dashboard API, restart and preserved settings. They do not cover installation on a physical router or live VPN traffic.
 
 ## Upstream project and licenses
 

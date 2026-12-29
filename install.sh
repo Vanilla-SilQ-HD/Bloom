@@ -21,7 +21,7 @@ Bloom · Vanilla-SilQ-HD/Bloom · OpenWrt и Entware
   -n, --dry-run         всё проверить и скачать, но ничего не менять
   --arch <процессор>    aarch64, x86_64, armv7, mipsel, mips, riscv64 (по умолчанию — определить)
   --format tar          форк выпускается в формате tar.gz
-  --version <версия>    0.1.0 или bloom-v0.1.0 (по умолчанию — последний стабильный выпуск)
+  --version <версия>    0.2.0 или v0.2.0 (по умолчанию — последний стабильный выпуск)
   --proxy <адрес>       прокси для загрузки: http://host:port, https://…, socks5h://host:port (socks — нужен curl)
   --mirror <префикс>    своё зеркало GitHub, пробуется первым: <префикс>https://github.com/…/файл
   --local <файл>        архив форка .tar.gz и обязательный SHA256SUMS в той же папке
@@ -29,7 +29,7 @@ Bloom · Vanilla-SilQ-HD/Bloom · OpenWrt и Entware
   -h, --help            эта справка
 
 Контрольные суммы загружаются с GitHub. Зеркала используются только для проверяемых архивов.
-Для обновления форка повторно запустите установщик. Встроенное обновление может вернуть оригинал.
+Начиная с 0.2.0 обновления форка доступны и в разделе «О программе».
 Журнал: /tmp/bloom-install.log
 EOF
 }
@@ -112,10 +112,14 @@ valid_version() {
 	case "$1" in ''|*[!0-9.]*) return 1 ;; esac
 	printf '%s\n' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 }
+release_tag() {
+	# Только первый релиз выпущен до перехода на теги встроенного обновлятора.
+	case "$1" in 0.1.0) echo bloom-v0.1.0 ;; *) echo "v$1" ;; esac
+}
 if [ "$TAG" != latest ]; then
-	release=${TAG#bloom-v}
-	valid_version "$release" || { echo "Ожидается версия форка, например bloom-v0.1.0" >&2; exit 2; }
-	TAG="bloom-v$release"
+	case "$TAG" in bloom-v0.1.0) release=0.1.0 ;; *) release=${TAG#v} ;; esac
+	valid_version "$release" || { echo "Ожидается версия форка, например v0.2.0" >&2; exit 2; }
+	TAG=$(release_tag "$release")
 fi
 
 : > "$LOG"
@@ -680,8 +684,9 @@ FORK_VERSION=${NAME#bloom-"$ARCH"-fork-}
 FORK_VERSION=${FORK_VERSION%.tar.gz}
 valid_version "$FORK_VERSION" && [ "$NAME" = "bloom-$ARCH-fork-$FORK_VERSION.tar.gz" ] ||
 	die "неверное имя пакета форка"
-[ "$TAG" = latest ] || [ "$TAG" = "bloom-v$FORK_VERSION" ] || die "версия пакета не совпадает с $TAG"
-TAG="bloom-v$FORK_VERSION"
+PACKAGE_TAG=$(release_tag "$FORK_VERSION")
+[ "$TAG" = latest ] || [ "$TAG" = "$PACKAGE_TAG" ] || die "версия пакета не совпадает с $TAG"
+TAG=$PACKAGE_TAG
 EXPECT=$(awk -v file="$NAME" '$2 == file { print $1 }' "$WORK/SHA256SUMS")
 [ "${#EXPECT}" = 64 ] || die "нет контрольной суммы для $NAME"
 say "Bloom · форк $FORK_VERSION · $ARCH"
@@ -713,7 +718,11 @@ if [ "$SMOKE" = 1 ]; then
 	extract_new usr/bin/bloom || die "не удалось распаковать $(basename "$PKG") — файл повреждён"
 	NEW_VERSION=$("$X/usr/bin/bloom" version 2>> "$LOG")
 	case "$NEW_VERSION" in
-		bloom\ *) say "Пробный запуск: $NEW_VERSION" ;;
+		bloom\ *) expected_version=$FORK_VERSION
+			[ "$FORK_VERSION" = 0.1.0 ] && expected_version=0.1.1
+			[ "$(printf '%s\n' "$NEW_VERSION" | awk 'NR == 1 {print $2}')" = "$expected_version" ] ||
+				die "версия программы не совпадает с версией архива"
+			say "Пробный запуск: $NEW_VERSION" ;;
 		*) die "программа из $(basename "$PKG") не запускается на этом роутере ($CPU) — сборка не для этого процессора или файл повреждён" ;;
 	esac
 	extract_new usr/share/bloom/restore.sh && cp "$X/usr/share/bloom/restore.sh" "$WORK/restore.sh"
@@ -787,7 +796,20 @@ fi
 
 record_fork_version() {
 	printf '%s\n' "$FORK_VERSION" > "$SHARE/fork-version" || warn "не удалось записать версию форка"
-	say "Установлен форк Bloom $FORK_VERSION. Для обновления форка используйте install.sh."
+	say "Установлен форк Bloom $FORK_VERSION."
+	if [ "$FORK_VERSION" = 0.1.0 ]; then
+		warn "В этой версии встроенное обновление может вернуть оригинал. Для обновления форка запустите новый install.sh."
+	else
+		say "Обновления из $REPO доступны в разделе «О программе»."
+	fi
+}
+
+clear_upstream_cache() {
+	# Сбрасываем только сведения об обновлении из прежнего репозитория.
+	# При обновлении внутри форка службе нужна запись installing после перезапуска.
+	if grep -Fqi 'github.com/Loretiks/bloom-router/releases/' "$DATA/update-state.json" 2>/dev/null; then
+		rm -f "$DATA/update-state.json" || warn "не удалось очистить кеш обновлений оригинала"
+	fi
 }
 
 save_panel_port() {
@@ -984,6 +1006,7 @@ if [ "$PLATFORM" = entware ]; then
 	{ gzip -dc "$PKG" | tar -xf - -C "$X"; } >> "$LOG" 2>&1 && [ -s "$X/usr/bin/bloom" ] ||
 		entware_failed "не удалось распаковать архив"
 	entware_copy >> "$LOG" 2>&1 || entware_failed "не удалось записать файлы в /opt"
+	clear_upstream_cache
 
 	save_panel_port
 	rm -rf "$X"
@@ -1043,6 +1066,7 @@ case "$INSTALLED" in apk|opkg) pm_remove_keep_settings ;; esac
 tar -xzf "$PKG" -C / >> "$LOG" 2>&1 || fail "не удалось распаковать архив (мало места?)"
 rm -rf /usr/share/bloom/entware
 mkdir -p /etc/bloom
+clear_upstream_cache
 echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
 /etc/init.d/rpcd reload >/dev/null 2>&1

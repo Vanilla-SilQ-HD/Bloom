@@ -8261,11 +8261,11 @@
     "1n3uzo4 · app.js 3002, 3093",
     "Версия",
     "Version",
-    "Версия",
-    "Version",
-    "",
-    "Без изменений",
-    "—"
+    "Версия форка",
+    "Fork version",
+    "Отличать установленный форк от базового выпуска Bloom Router.",
+    "Смысл",
+    "RU + EN"
   ],
   [
     "690",
@@ -8837,11 +8837,11 @@
     "svda7g · app.js 3091, 3179, 3612",
     "Версия %s",
     "Version %s",
-    "Версия %s",
-    "Version %s",
-    "",
-    "Без изменений",
-    "—"
+    "Версия форка %s",
+    "Fork version %s",
+    "Показывать версию форка в меню и в разделе обновлений.",
+    "Смысл",
+    "RU + EN"
   ],
   [
     "738",
@@ -9281,9 +9281,9 @@
     "16b6wr3 · app.js 3188",
     "Bloom скачивает новую версию с GitHub и ставит её сам. Настройки сохраняются; если новая версия не запустится, вернётся прежняя.",
     "Bloom downloads the new version from GitHub and installs it itself. Settings are kept; if the new version doesn't start, the previous one comes back.",
-    "Bloom автоматически скачивает и устанавливает обновления с GitHub. Настройки сохраняются. Если новая версия не запустится, Bloom восстановит предыдущую.",
-    "Bloom automatically downloads and installs updates from GitHub. Your settings are preserved. If the new version fails to start, Bloom restores the previous version.",
-    "Для модифицированной сборки отдельно предупредить о замене локальных правок официальным обновлением.",
+    "Bloom получает обновления из репозитория форка на GitHub. При обновлении настройки сохраняются.",
+    "Bloom gets updates from the fork’s GitHub repository. Updates preserve your settings.",
+    "Указать источник обновлений форка и не обещать автоматическую установку при выключенном переключателе.",
     "Смысл",
     "RU + EN"
   ],

@@ -2,6 +2,7 @@ import io, json, gzip, hashlib, tarfile
 from pathlib import Path
 import ui2base as ref
 from ui2base import check
+from fork import VERSION, REPO, UPSTREAM, version_fields
 
 work = Path("work")
 sources = json.loads((work/'sources.json').read_text())
@@ -42,9 +43,13 @@ def build(arch):
         i=elf.index(old)
         slots[name]=i
         output[base+i:base+i+len(old)]=new
+    fields=list(version_fields(arch,elf))
+    for i,old,new in fields:
+        check(len(new)==len(old) and output[base+i:base+i+len(old)]==old,
+              f'{arch}: unexpected version bytes at {i:#x}')
+        output[base+i:base+i+len(old)]=new
     target=ref.out/f'bloom-{arch}-0.1.1-ui2.tar.gz'
-    if arch!='mips':
-        target.write_bytes(gzip.compress(output,compresslevel=9,mtime=0))
+    target.write_bytes(gzip.compress(output,compresslevel=9,mtime=0))
     archive=target.read_bytes()
     restored=bytearray(gzip.decompress(archive))
     check(restored==output,arch)
@@ -53,11 +58,15 @@ def build(arch):
         old,new=blobs[name]
         check(after[i:i+len(old)]==new,name)
         restored[b+i:b+i+len(old)]=old
-    check(restored==tar,'changes outside UI')
+    check(after.count(REPO)==1 and UPSTREAM not in after,'updater repository')
+    for i,old,new in fields:
+        check(after[i:i+len(old)]==new,f'{arch}: version at {i:#x}')
+        restored[b+i:b+i+len(old)]=old
+    check(restored==tar,'changes outside UI, version or updater repository')
     (work/arch).mkdir(exist_ok=True)
     (work/arch/'bloom').write_bytes(after)
     print(arch,sha(archive),len(archive),flush=True)
-    return dict(name=target.name,sha256=sha(archive),size=len(archive),elf=sha(after),offsets=slots,original=sha(src))
+    return dict(name=target.name,version=VERSION,sha256=sha(archive),size=len(archive),elf=sha(after),offsets=slots,original=sha(src))
 check(set(sources)==set(machines),'architectures')
 results={arch:build(arch) for arch in machines}
 (work/'packages.json').write_text(json.dumps(results,indent=2))
