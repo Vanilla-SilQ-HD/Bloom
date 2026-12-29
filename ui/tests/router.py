@@ -63,13 +63,26 @@ class Router:
         self.wait(b"Please press Enter to activate this console", 180)
         self.send("")
         self.wait(rb"root@[^:]+:.*?# ", 45)
-        self.shell("echo 1 > /proc/sys/kernel/printk")
+        # Boot logs can interrupt the first console command. Repeat only this
+        # idempotent handshake and require a complete reply before running tests.
+        for _ in range(8):
+            nonce = secrets.token_hex(4)
+            self.send(f"echo 1 > /proc/sys/kernel/printk; echo OK{nonce}--")
+            try:
+                self.wait(rb"\r*\nOK" + nonce.encode() + rb"--\r*\n", 4)
+                break
+            except RuntimeError:
+                if self.proc.poll() is not None:
+                    raise
+        else:
+            raise TimeoutError("OpenWrt serial handshake")
         for _ in range(110):
-            if traffic.LAN + "/" in self.shell("ip addr show br-lan || true"):
+            if (traffic.LAN + "/" in self.shell("ip addr show br-lan || true")
+                    and self.shell("logread | grep -F 'procd: - init complete -' || true")):
                 break
             time.sleep(1)
         else:
-            raise TimeoutError("LAN setup")
+            raise TimeoutError("OpenWrt startup and LAN setup")
         print(self.shell('. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"; uname -r'))
         assert self.shell("uname -r") == "6.6.93"
 
@@ -172,14 +185,19 @@ def exercise(router, current):
     router.configure()
     router.install(fixtures.ROOT / "previous", fixtures.PREVIOUS)
     router.login(fixtures.PREVIOUS, "")
-    prefs = {"autoUpdate": False, "language": "en", "theme": "dark", "autoConnect": False}
-    api("settings", prefs, "PUT")
+    # Store DNS and connection preferences before upgrading. An active settings
+    # reload must not overlap a manual VPN connection in the following test.
+    prefs = {"autoUpdate": False, "language": "en", "theme": "dark", "autoConnect": False,
+             "killSwitch": True}
+    dns = {"remote": traffic.PROVIDER, "interceptLan": True, "fallbacks": [], "parallel": False}
+    api("settings", {**prefs, "dns": dns}, "PUT")
     sub = api("subscriptions", {"input": traffic.LINK, "name": "Demo"})["id"]
     servers = f"subscriptions/{sub}/servers"
     server = api(servers)["servers"][0]
     assert server["supported"]
     api(servers + "/" + quote(server["key"], safe=""), {"name": "Desk"}, "PATCH")
     api(f"subscriptions/{sub}", {"name": "Lab"}, "PATCH")
+    api("select", {"subscriptionId": sub, "serverKey": server["key"]})
     router.login(fixtures.PREVIOUS, "")
     password = secrets.token_urlsafe(24)
     router.stage("panel-input", ((password + "\n") * 2).encode())
@@ -190,6 +208,7 @@ def exercise(router, current):
         router.login(current, password)
         settings = api("settings")
         assert all(settings[k] == v for k, v in prefs.items())
+        assert settings["dns"]["remote"] == traffic.PROVIDER, settings["dns"]["remote"]
         renamed = api(servers)["servers"][0]
         assert renamed["name"] == "Desk" and renamed["originalName"] == "Demo"
         assert api("state")["subscriptions"][0]["name"] == "Lab"
@@ -202,17 +221,27 @@ def exercise(router, current):
     traffic.dns()
     print("Reboot with procd and DNS OK")
 
-    def connected():
-        # The API acknowledges a change before fw4 and the TPROXY rule settle.
-        # Check readiness independently, never retry a mismatched HTTP route.
-        for _ in range(25):
+    def wait_for_route(target):
+        # The API and kernel rules change asynchronously. Require two consistent
+        # snapshots before the single HTTP probe, including after a disconnect.
+        matched = False
+        for _ in range(30):
             state = api("state")["connection"]["status"]
-            ready = shell("ip rule show | grep -q fwmark && nft list chain inet bloom prerouting "
-                          "2>/dev/null | grep -q tproxy && echo ready || true")
-            if state == "on" and ready == "ready":
-                return
+            rules = shell("ip rule show; nft list tables; "
+                          "nft list chain inet bloom prerouting 2>/dev/null || true")
+            if target == "on":
+                ready = "fwmark 0xb1" in rules and "tproxy ip to" in rules
+            else:
+                ready = "fwmark 0xb1" not in rules and "table inet bloom" not in rules
+            if state == target and ready:
+                if matched:
+                    return
+                matched = True
+            else:
+                matched = False
             time.sleep(1)
-        raise TimeoutError(("VPN or kernel routing not ready", state, ready))
+        print(shell("logread | grep -iE 'bloom|firewall' | tail -15"))
+        raise TimeoutError(("VPN or kernel routing not ready", target, state, rules))
 
     def check_route(expected):
         try:
@@ -222,16 +251,15 @@ def exercise(router, current):
             print(shell("ip rule show; nft list tables; nft list chain inet bloom prerouting 2>/dev/null || true"))
             raise
 
-    api("select", {"subscriptionId": sub, "serverKey": server["key"]})
-    api("settings", {"killSwitch": True, "dns": {"remote": traffic.PROVIDER, "interceptLan": True,
-                                                 "fallbacks": [], "parallel": False}}, "PUT")
-    assert api("connect", {"force": True})["connection"]["status"] == "on"
-    connected()
+    wait_for_route("off")
+    api("connect", {"force": True})
+    wait_for_route("on")
     check_route("vpn")
-    assert api("disconnect", {})["connection"]["status"] == "off"
+    api("disconnect", {})
+    wait_for_route("off")
     check_route("direct")
-    assert api("connect", {"force": True})["connection"]["status"] == "on"
-    connected()
+    api("connect", {"force": True})
+    wait_for_route("on")
     check_route("vpn")
     shell("/etc/init.d/bloom stop; sleep 2")
     check_route("blocked")
@@ -241,20 +269,22 @@ def exercise(router, current):
     router.login(current, password)
     api("disconnect", {})
     assert not api("settings", {"killSwitch": False}, "PUT")["killSwitch"]
+    wait_for_route("off")
     check_route("direct")
     api("routing", {"profileId": "lists-only"}, "PUT")
     assert api("routing/apply", {})["activeProfileId"] == "lists-only"
     api("connect", {"force": True})
-    connected()
+    wait_for_route("on")
     check_route("direct")
     for action, expected in [("userProxy", "vpn"), ("userBlock", "blocked"), ("userDirect", "direct")]:
         rules = {key: [traffic.SITE] if key == action else [] for key in ("userProxy", "userBlock", "userDirect")}
         api("routing", rules, "PUT")
         assert api("routing/apply", {})[action] == [traffic.SITE]
-        connected()
+        wait_for_route("on")
         check_route(expected)
     print("Lists-only default and three explicit rules OK")
     api("disconnect", {})
+    wait_for_route("off")
     router.stage("install.sh", (fixtures.ROOT.parent / "release" / "install.sh").read_bytes())
     shell("sh /tmp/install.sh --uninstall -y")
     shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && "

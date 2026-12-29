@@ -18,9 +18,9 @@ Bloom позволяет управлять VPN на роутере из бра�
 
 ## Что изменилось в UI 2
 
-- Внесено 542 правок. Например, панель объясняет, в каком порядке применяются правила и куда пойдёт трафик при выборе каждого профиля.
+- В [плане перевода](ui/work/plan.json) собраны 554 правки. Панель объясняет порядок применения правил и показывает, куда каждый профиль направляет трафик.
 - Названия встроенных профилей, сообщения диагностики и описания списков учитывают язык панели. Названия пользовательских профилей сохраняются.
-- 12 спорных формулировок оставлены без изменений. Все решения записаны в [плане перевода](ui/work/plan.json).
+- В 0.2.1 уточнили ещё 12 формулировок на обоих языках. Например, подсказка о блокировке прямого доступа теперь различает сбой VPN и ручное отключение. Диагностика учитывает, включён ли VPN, когда показывает ответ DNS.
 
 ## Версия и обновления
 
@@ -37,7 +37,7 @@ Bloom позволяет управлять VPN на роутере из бра�
 
 ## Установка и обновление форка
 
-[Bloom 0.2.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.0) основан на Bloom Router **0.1.1**. Версия форка записана в [VERSION](VERSION).
+[Bloom 0.2.1](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.1) основан на Bloom Router **0.1.1**. Версия форка записана в [VERSION](VERSION).
 
 Сохраните резервную копию настроек и подключитесь к роутеру по SSH с правами root. Команды ниже скачивают [установщик последнего стабильного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) и проверяют совместимость без установки.
 
@@ -53,7 +53,7 @@ sh /tmp/bloom-install.sh --dry-run
 sh /tmp/bloom-install.sh
 ```
 
-- Для установки конкретного выпуска добавьте `--version 0.2.0` к обеим командам `sh`.
+- Для установки конкретного выпуска добавьте `--version 0.2.1` к обеим командам `sh`.
 - Версия последней установки форка хранится в `/usr/share/bloom/fork-version` на OpenWrt и `/opt/share/bloom/fork-version` на Entware.
 - Чтобы удалить Bloom с сохранением настроек, выполните `sh /tmp/bloom-install.sh --uninstall`, пока скрипт доступен.
 
@@ -61,26 +61,26 @@ sh /tmp/bloom-install.sh
 
 ## Выбор архива вручную
 
-Для **Bloom 0.2.0** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
+Для **Bloom 0.2.1** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
 
 | Процессор | Архив |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-aarch64-fork-0.2.0.tar.gz) |
-| ARMv7, 32 бита | [bloom-armv7-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-armv7-fork-0.2.0.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mips-fork-0.2.0.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mipsel-fork-0.2.0.tar.gz) |
-| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-riscv64-fork-0.2.0.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-x86_64-fork-0.2.0.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-aarch64-fork-0.2.1.tar.gz) |
+| ARMv7, 32 бита | [bloom-armv7-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-armv7-fork-0.2.1.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mips-fork-0.2.1.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mipsel-fork-0.2.1.tar.gz) |
+| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-riscv64-fork-0.2.1.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-x86_64-fork-0.2.1.tar.gz) |
 
 **Для MIPS** уточните порядок байтов по документации прошивки. В диагностике обе версии могут отображаться как `mips`.
 
-Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.0.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
+Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.1.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
 
 ## Сборка и проверка
 
-[GitHub Actions](.github/workflows/build.yml) проверяет исходные архивы и сверяет все шесть пакетов с [эталонами](ui/reference-sha256.txt). Для публикации нужны отдельный тег и успешный тест установщика. [Как подготовить выпуск](ui/README.md).
+[GitHub Actions](.github/workflows/build.yml) сверяет шесть пакетов с [эталонными суммами](ui/reference-sha256.txt) и проверяет обе версии панели в Chrome. На каждой архитектуре проверяются вход, смена языка, навигация, настройки обновлений и все 256 ресурсов панели. Для публикации нужны отдельный тег и успешное завершение всех проверок. [Как подготовить выпуск](ui/README.md).
 
-Эталонные сборки прошли [тесты в QEMU и Chrome](ui/README.md) на обоих языках. Проверены вход, переключение языка, навигация, версия форка, настройка автообновления и все 256 ресурсов панели. На x86-64 дополнительно проверены установка через API панели и перезапуск с сохранением настроек в изолированной среде с имитацией GitHub. Установку на физический роутер и передачу трафика через VPN в эмуляторе не проверяли.
+На виртуальном роутере с OpenWrt 24.10.2 (x86-64) проверяем установку, обновление с 0.2.0, перезагрузку, сохранение настроек и удаление. В изолированной сети тестовый клиент отправляет запросы напрямую и через локальный сервер VLESS. Отдельно проверяем блокировку трафика. Испытания на физических роутерах и у внешних VPN-провайдеров в этот тест не входят.
 
 ## Оригинальный проект и лицензии
 

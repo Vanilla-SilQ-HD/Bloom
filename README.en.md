@@ -18,9 +18,9 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 
 ## What changed in UI 2
 
-- We made 542 edits. For example, the dashboard now explains the order in which Bloom checks rules and where each routing profile sends traffic.
+- The [translation plan](ui/work/plan.json) covers 554 edits. The dashboard explains the order in which Bloom checks rules and where each routing profile sends traffic.
 - Built-in profile names, diagnostic messages and list descriptions follow the dashboard language. Custom profiles keep their original names.
-- We left 12 strings unchanged pending review. The [translation plan](ui/work/plan.json) records each decision.
+- Version 0.2.1 clarifies 12 more messages in both languages. The Kill Switch description distinguishes a VPN failure from a manual disconnect. DNS diagnostics now take the VPN connection state into account.
 
 ## Version and updates
 
@@ -37,7 +37,7 @@ Starting with **Bloom 0.2.0**, the dashboard checks [Vanilla-SilQ-HD/Bloom relea
 
 ## Install or update the fork
 
-[Bloom 0.2.0](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.0) is based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
+[Bloom 0.2.1](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.1) is based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
 
 Back up your settings and connect to the router over SSH as root. The following commands download the [latest stable installer](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) and check compatibility without installing anything.
 
@@ -53,7 +53,7 @@ If the check succeeds and the architecture is correct, run the installer.
 sh /tmp/bloom-install.sh
 ```
 
-- To install a specific release, add `--version 0.2.0` to both `sh` commands.
+- To install a specific release, add `--version 0.2.1` to both `sh` commands.
 - Find the last installed fork version in `/usr/share/bloom/fork-version` on OpenWrt or `/opt/share/bloom/fork-version` on Entware.
 - To remove Bloom and keep your settings, run `sh /tmp/bloom-install.sh --uninstall` while the script is available.
 
@@ -61,26 +61,26 @@ sh /tmp/bloom-install.sh
 
 ## Choose a package manually
 
-For **Bloom 0.2.0**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
+For **Bloom 0.2.1**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
 
 | Processor | Archive |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-aarch64-fork-0.2.0.tar.gz) |
-| ARMv7 (32-bit) | [bloom-armv7-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-armv7-fork-0.2.0.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mips-fork-0.2.0.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-mipsel-fork-0.2.0.tar.gz) |
-| RISC-V (64-bit) | [bloom-riscv64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-riscv64-fork-0.2.0.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.0.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.0/bloom-x86_64-fork-0.2.0.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-aarch64-fork-0.2.1.tar.gz) |
+| ARMv7 (32-bit) | [bloom-armv7-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-armv7-fork-0.2.1.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mips-fork-0.2.1.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mipsel-fork-0.2.1.tar.gz) |
+| RISC-V (64-bit) | [bloom-riscv64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-riscv64-fork-0.2.1.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-x86_64-fork-0.2.1.tar.gz) |
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
-Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.0.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
+Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.1.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
 
 ## Build and verification
 
-[GitHub Actions](.github/workflows/build.yml) verifies the upstream archives and compares all six packages with the [reference hashes](ui/reference-sha256.txt). Publication requires a separate tag and a passing installer test. [Prepare a release](ui/README.en.md).
+[GitHub Actions](.github/workflows/build.yml) compares all six packages with the [reference hashes](ui/reference-sha256.txt) and tests both languages in Chrome. Each architecture is checked for login, language switching, navigation, update settings and all 256 dashboard resources. Publication requires a separate tag and all checks to pass. [Prepare a release](ui/README.en.md).
 
-The reference builds passed [QEMU and Chrome tests](ui/README.en.md) in both languages. These tests cover login, language switching, navigation, the fork version, the automatic update setting and all 256 dashboard resources. A separate x86-64 test uses an offline GitHub fixture to verify installation through the dashboard API, restart and preserved settings. They do not cover installation on a physical router or live VPN traffic.
+A virtual x86-64 router running OpenWrt 24.10.2 tests installation, upgrade from 0.2.0, reboot, settings retention and uninstall. In an isolated network, a test client sends requests directly and through a local VLESS server. The tests also check traffic blocking. Physical routers and external VPN providers are outside the scope of these tests.
 
 ## Upstream project and licenses
 

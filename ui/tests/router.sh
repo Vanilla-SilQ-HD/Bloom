@@ -4,9 +4,21 @@ cd "$(dirname "$0")/.."
 (cd outputs/release && sha256sum --strict -c SHA256SUMS)
 python3 -B tests/fixtures.py --router --offline
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  # Map namespace root to the runner account. Only unshare needs elevated privileges.
-  exec timeout -k 15 900 sudo -n unshare --net --user \
-    --map-users="0:$(id -u):1" --map-groups="0:$(id -g):1" --setgid 0 --setuid 0 \
-    /usr/bin/python3 -Bu tests/router.py
+  # The hosted runner restricts unprivileged user namespaces. Stage only public
+  # inputs so namespace root need not traverse the runner's private checkout.
+  stage=$(mktemp -d /tmp/bloom-openwrt.XXXXXXXX)
+  trap 'rm -rf -- "$stage"' EXIT
+  mkdir -p "$stage/ui/tests" "$stage/ui/outputs/release"
+  cp ../VERSION "$stage/"
+  cp tests/fixtures.py tests/router.py tests/traffic.py "$stage/ui/tests/"
+  cp -R outputs/fixtures "$stage/ui/outputs/"
+  cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-x86_64-fork-*.tar.gz \
+    "$stage/ui/outputs/release/"
+  chmod -R a+rX "$stage/ui"
+  chmod 644 "$stage/VERSION"
+  chmod 711 "$stage"
+  cd "$stage/ui"
+  timeout -k 15 900 sudo -n unshare -Urn /usr/bin/python3 -Bu tests/router.py
+else
+  exec timeout -k 15 900 unshare -Urn python3 -Bu tests/router.py
 fi
-exec timeout -k 15 900 unshare -Urn python3 -Bu tests/router.py
