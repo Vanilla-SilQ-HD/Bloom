@@ -1,10 +1,12 @@
 """Fetch pinned, public test inputs before entering the isolated test network."""
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 import argparse
 import hashlib
 import os
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1] / "outputs" / "fixtures"
 ARCH = os.getenv("BLOOM_TEST_ARCH", "x86_64")
@@ -33,12 +35,14 @@ ROUTER_FILES = {
 }
 
 
+SIZES = {IMAGE: 13_656_195}
 KERNEL = None
 if ARCH == "aarch64":
     OPENWRT = "https://downloads.openwrt.org/releases/24.10.2/targets/armsr/armv8/"
     MODULES = OPENWRT + "kmods/6.6.93-1-b388b781da4bc000e0f3f3a5a1a34eac/"
     IMAGE = "openwrt-24.10.2-armsr-armv8-generic-ext4-rootfs.img.gz"
     KERNEL = "openwrt-24.10.2-armsr-armv8-generic-kernel.bin"
+    SIZES = {IMAGE: 5_672_715, KERNEL: 20_457_984}
     ROUTER_FILES = {
         IMAGE: "7b41fa2e536b1fc2e261d786e0fcc5b3ed80854de48a4a0598c9f4dacb584001",
         KERNEL: "a16d0b7439fbec7b971635e3ce699b32f845ba60e48e7ddd1587fbf27610dc82",
@@ -47,6 +51,48 @@ if ARCH == "aarch64":
         "kmod-nft-socket_6.6.93-r1_aarch64_generic.ipk": "0c1097453097f073ff756fb21faa8d7b43d5c44df6e61a42d1f22c925956e88e",
         "kmod-nft-tproxy_6.6.93-r1_aarch64_generic.ipk": "f1ab2f15f68a4406c0bb3dbca6f43da371319d7a3840662df18e9e763885c0f8",
     }
+
+
+def download(base, name, size=None):
+    """Retry a truncated range without using or caching an unchecked file."""
+    chunk = 1 << 20
+
+    def fetch(start):
+        end = min(start + chunk, size) - 1 if size else None
+        headers = {"Accept-Encoding": "identity"}
+        if size:
+            headers["Range"] = f"bytes={start}-{end}"
+        for attempt in range(3):
+            host = base if attempt != 1 else base.replace("downloads.openwrt.org/", "downloads.cdn.openwrt.org/")
+            try:
+                request = Request(host + name, headers=headers)
+                with urlopen(request, timeout=60) as response:
+                    if size and response.status == 206:
+                        expected = f"bytes {start}-{end}/{size}"
+                        if response.headers.get("Content-Range") != expected:
+                            raise OSError(f"Unexpected Content-Range, expected {expected}")
+                        length = end - start + 1
+                    elif start == 0 and response.status == 200:
+                        # Some mirrors ignore Range and send the full file.
+                        length = size or response.headers.get("Content-Length")
+                        length = int(length) if length is not None else None
+                    else:
+                        raise OSError(f"Unexpected HTTP status {response.status}")
+                    data = response.read(24_000_001)
+                    if len(data) > 24_000_000 or (length is not None and len(data) != length):
+                        raise OSError(f"Received {len(data)} bytes, expected {length}")
+                    return data
+            except (OSError, HTTPException) as exc:
+                if attempt == 2:
+                    raise
+                print(f"Retrying {name} at byte {start}: {exc}", flush=True)
+                time.sleep(2**attempt)
+
+    first = fetch(0)
+    if not size or len(first) == size:
+        return first
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return first + b"".join(pool.map(fetch, range(chunk, size, chunk)))
 
 
 def stage(router=False, offline=False):
@@ -58,15 +104,7 @@ def stage(router=False, offline=False):
                 data = dest.read_bytes()
             else:
                 base = RELEASE if group == "previous" else (OPENWRT if name in (IMAGE, KERNEL) else MODULES)
-                for attempt in range(3):
-                    try:
-                        with urlopen(base + name, timeout=90) as response:
-                            data = response.read(24_000_000)
-                        break
-                    except OSError:
-                        if attempt == 2:
-                            raise
-                        time.sleep(2**attempt)
+                data = download(base, name, SIZES.get(name))
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError(f"SHA-256 mismatch for {name}")
             if not dest.exists():
