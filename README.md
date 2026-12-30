@@ -22,7 +22,14 @@ Bloom позволяет управлять VPN на роутере из бра�
 - Названия встроенных профилей, сообщения диагностики и описания списков учитывают язык панели. Названия пользовательских профилей сохраняются.
 - В 0.2.1 уточнили ещё 12 формулировок на обоих языках. Например, подсказка о блокировке прямого доступа теперь различает сбой VPN и ручное отключение. Диагностика учитывает, включён ли VPN, когда показывает ответ DNS.
 
-## Что меняется в 0.2.2
+## Защита сети на OpenWrt в 0.2.3
+
+- Если перед перезагрузкой VPN работал и включён Kill Switch, Bloom временно блокирует выход в интернет через роутер до запуска сети. Пока служба загружает индивидуальные правила, ограничение действует на все устройства. Панель роутера остаётся доступной. Ручное отключение VPN снимает блокировку.
+- При включённой настройке **DNS через VPN** штатная служба OpenWrt `dnsmasq` обращается к Bloom на самом роутере. Во время перезапуска или блокировки Kill Switch запрос может временно остаться без ответа. Правило запрещает `dnsmasq` отправлять такие запросы провайдеру по TCP и UDP на порт 53.
+- При обновлении с 0.2.2 установщик защищает DNS на время замены файлов, если включены VPN, Kill Switch и «DNS через VPN». После обновления защиту берёт на себя служба.
+- Если выбрать для IPv6 режим **Напрямую** или отключить перехват DNS, соответствующие запросы могут идти через обычное соединение. На Entware используется другой сценарий запуска. Эти изменения действуют только на OpenWrt.
+
+## Изменения в 0.2.2
 
 - При сохранении DNS панель временно блокирует повторное подключение. После сообщения о применении настроек повторите подключение через несколько секунд. Отключение остаётся доступным.
 - На OpenWrt служба выполняет изменения правил nftables по очереди. Повторная установка локального маршрута IPv4 допускается при совпадении маршрута и правила маркировки. Системные команды `ip` и `nft` остаются прежними.
@@ -44,7 +51,7 @@ Bloom позволяет управлять VPN на роутере из бра�
 
 ## Установка и обновление форка
 
-Текущая версия в [VERSION](VERSION) основана на Bloom Router **0.1.1**. Ниже для ручной установки приведены файлы [Bloom 0.2.1](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.1). Команды онлайн-установки загружают последний стабильный выпуск.
+Текущая версия в [VERSION](VERSION) основана на Bloom Router **0.1.1**. Ниже для ручной установки приведены файлы [Bloom 0.2.2](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.2). Команды онлайн-установки загружают последний стабильный выпуск.
 
 Сохраните резервную копию настроек и подключитесь к роутеру по SSH с правами root. Команды ниже скачивают [установщик последнего стабильного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) и проверяют совместимость без установки.
 
@@ -60,7 +67,7 @@ sh /tmp/bloom-install.sh --dry-run
 sh /tmp/bloom-install.sh
 ```
 
-- Для установки конкретного выпуска добавьте `--version 0.2.1` к обеим командам `sh`.
+- Для установки конкретного выпуска добавьте `--version 0.2.2` к обеим командам `sh`.
 - Версия последней установки форка хранится в `/usr/share/bloom/fork-version` на OpenWrt и `/opt/share/bloom/fork-version` на Entware.
 - Чтобы удалить Bloom с сохранением настроек, выполните `sh /tmp/bloom-install.sh --uninstall`, пока скрипт доступен.
 
@@ -68,26 +75,26 @@ sh /tmp/bloom-install.sh
 
 ## Выбор архива вручную
 
-Для **Bloom 0.2.1** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
+Для **Bloom 0.2.2** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
 
 | Процессор | Архив |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-aarch64-fork-0.2.1.tar.gz) |
-| ARMv7, 32 бита | [bloom-armv7-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-armv7-fork-0.2.1.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mips-fork-0.2.1.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-mipsel-fork-0.2.1.tar.gz) |
-| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-riscv64-fork-0.2.1.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.1.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.1/bloom-x86_64-fork-0.2.1.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-aarch64-fork-0.2.2.tar.gz) |
+| ARMv7, 32 бита | [bloom-armv7-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-armv7-fork-0.2.2.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-mips-fork-0.2.2.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-mipsel-fork-0.2.2.tar.gz) |
+| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-riscv64-fork-0.2.2.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.2.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.2/bloom-x86_64-fork-0.2.2.tar.gz) |
 
 **Для MIPS** уточните порядок байтов по документации прошивки. В диагностике обе версии могут отображаться как `mips`.
 
-Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.1.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
+Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.2.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
 
 ## Сборка и проверка
 
 [GitHub Actions](.github/workflows/build.yml) сверяет шесть пакетов с [эталонными суммами](ui/reference-sha256.txt) и проверяет обе версии панели в Chrome. На каждой архитектуре проверяются вход, смена языка, навигация, настройки обновлений и все 256 ресурсов панели. Для публикации нужны отдельный тег и успешное завершение всех проверок. [Как подготовить выпуск](ui/README.md).
 
-Два виртуальных роутера с OpenWrt 24.10.2 (x86-64 и ARM64) проверяют обновление с 0.2.1, восстановление из копии, перезагрузку и удаление. В изолированной сети клиент проверяет фактический путь HTTP-запросов через локальный VLESS, напрямую и при блокировке. Сценарий смены DNS включает одновременное подключение VPN и смену DNS при работающем туннеле. Физические роутеры и внешние VPN-провайдеры в этих проверках не участвуют.
+Два виртуальных роутера с OpenWrt 24.10.2 (x86-64 и ARM64) проверяют обновление с 0.2.2, восстановление из копии, перезагрузку и удаление. В изолированной сети клиент отправляет запросы HTTP, UDP и DNS. Стенд фиксирует доставку на стороне провайдера и на локальном сервере VLESS. Проверки охватывают блокировку IPv6, смену DNS, отказ VPN-сервера и работу Kill Switch при перезагрузке и остановке службы. Физические роутеры и внешние VPN-провайдеры в этих проверках не участвуют.
 
 ## Оригинальный проект и лицензии
 

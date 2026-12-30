@@ -30,6 +30,8 @@ The patch applies 554 edits from the [translation plan](work/plan.json) and repl
 
 In 0.2.2 the OpenWrt init script adds [two commands](openwrt) to the daemon's private `PATH`. They serialize nftables operations and check for a duplicate route in table 177. The builder checks their contents separately and verifies that other files are unchanged. Entware uses its own startup script without these changes.
 
+OpenWrt runs [boot-guard](openwrt/boot-guard) through `S18bloom` before starting the network. The guard checks `killSwitch` and the saved `wantOn` flag. The regular service at `S99bloom` replaces its temporary forwarding rules. With `dns.interceptLan` enabled, [nft](openwrt/nft) adds an output chain to the same `inet bloom` transaction. It rejects TCP and UDP to port 53 from the standard non-root `dnsmasq` UID on interfaces other than loopback. Deleting the table also removes the guard. Custom resolvers and DNS on other ports are outside its scope.
+
 Find the packages in `outputs` and compare their hashes with `reference-sha256.txt`. Compression library versions can affect archive hashes.
 
 ## Test
@@ -60,15 +62,19 @@ BLOOM_TEST_ARCH=aarch64 sh tests/router.sh
 
 Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
 
-The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.1, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
+The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.2, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
+
+For an active VPN upgrade with Kill Switch and DNS interception enabled, the installer creates a temporary `bloom_upgrade_<PID>` table if the old version lacks `dns_guard`. The installer deletes the table on exit. The port 53 entry expires after ten minutes even if the installer is killed.
+
+[Network probes](tests/probes.py) first verify all direct paths over IPv4 and IPv6 with the VPN off. The test uses unique DNS names and records arrivals at both the simulated ISP and VLESS server even if the client receives no reply. During three DNS changes, a VPN server outage, a protected reboot and service stop, any direct delivery of a monitored request fails the test. The UDP/443 echo checks filtering on that port. It does not negotiate QUIC.
 
 To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests/fixtures.py](tests/fixtures.py). Use verified hashes for the x86-64 and ARM64 archives, installer and manifest of an existing release.
 
 ## Versioning and publication
 
-1. Set [VERSION](../VERSION) without a prefix, for example `0.2.2`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
+1. Set [VERSION](../VERSION) without a prefix, for example `0.2.3`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
 2. Inspect `outputs/release/`. The `work/release.py` script copies six verified archives under versioned fork names without changing their bytes, then adds `install.sh` and `SHA256SUMS`. The manifest contains seven entries. No digital signature is provided.
-3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.2`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
+3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.3`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
 
 The built-in updater compares versions using `vX.Y.Z` tags. The installer also recognizes the legacy `bloom-v0.1.0` tag. Run the new `install.sh` once to migrate from that release to fork updates.
 

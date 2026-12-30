@@ -15,6 +15,7 @@ from urllib.parse import quote
 import zlib
 
 import fixtures
+import probes
 import traffic
 
 
@@ -92,6 +93,13 @@ class Router:
         print(self.shell('. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"; uname -r'))
         assert self.shell("uname -r") == "6.6.93"
         assert self.shell("uname -m") == fixtures.ARCH
+
+    def reboot(self):
+        self.send("sync; reboot")
+        # A previous console can prompt again during shutdown. Wait for the
+        # new kernel before attempting a fresh serial handshake.
+        self.wait(rb"Linux version |kmodloader: done loading", 120)
+        self.boot()
 
     def stage(self, name, data):
         assert re.fullmatch(r"[a-zA-Z0-9._~-]+", name)
@@ -267,9 +275,9 @@ def exercise(router, current):
     router.install(fixtures.BASELINE, fixtures.PREVIOUS)
     router.login(fixtures.PREVIOUS, "")
     # Store DNS and connection preferences for the upgrade and restore checks.
-    prefs = {"autoUpdate": False, "language": "en", "theme": "dark", "autoConnect": False,
+    prefs = {"autoUpdate": False, "language": "en", "theme": "dark", "autoConnect": True,
              "killSwitch": True}
-    dns = {"remote": traffic.PROVIDER, "interceptLan": True, "fallbacks": [], "parallel": False}
+    dns = {"remote": traffic.REMOTE_DNS, "interceptLan": True, "fallbacks": [], "parallel": False}
     api("settings", {**prefs, "dns": dns}, "PUT")
     sub = api("subscriptions", {"input": traffic.LINK, "name": "Demo"})["id"]
     servers = f"subscriptions/{sub}/servers"
@@ -279,29 +287,45 @@ def exercise(router, current):
     api(f"subscriptions/{sub}", {"name": "Lab"}, "PATCH")
     api("select", {"subscriptionId": sub, "serverKey": server["key"]})
     router.login(fixtures.PREVIOUS, "")
+    api("connect", {"force": True})
+    # 0.2.2 can report "on" before dnsmasq has switched from the ISP.
+    # Establish a working tunnel on the old version before testing migration.
+    shell("for n in $(seq 1 40); do "
+          "logread | grep -qF 'using nameserver 127.0.0.1#12354' && exit 0; "
+          "sleep 1; done; exit 1")
+    probes.wait_dns(traffic.REMOTE_DNS)
+    probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
     password = secrets.token_urlsafe(24)
     router.stage("panel-input", ((password + "\n") * 2).encode())
     shell("bloom passwd < /tmp/panel-input && rm /tmp/panel-input")
-    router.install(fixtures.ROOT.parent / "release", current, upgrading=True)
 
     def verify():
         router.login(current, password)
         settings = api("settings")
         assert all(settings[k] == v for k, v in prefs.items())
-        assert settings["dns"]["remote"] == traffic.PROVIDER, settings["dns"]["remote"]
+        assert settings["dns"]["remote"] == traffic.REMOTE_DNS, settings["dns"]["remote"]
         renamed = api(servers)["servers"][0]
         assert renamed["name"] == "Desk" and renamed["originalName"] == "Demo"
         assert api("state")["subscriptions"][0]["name"] == "Lab"
         print("Password, subscription, server name, language, theme and preferences preserved")
 
-    verify()
+    with probes.protected("Upgrade with active VPN"):
+        router.install(fixtures.ROOT.parent / "release", current, upgrading=True)
+        verify()
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
+        assert "bloom_upgrade_" not in shell("nft list tables")
+    api("disconnect", {})
+    prefs["autoConnect"] = False
+    api("settings", {"autoConnect": False}, "PUT")
     router.check_backup(sub)
     router.stop_service()
     shell("/etc/init.d/bloom start")
     verify()
     print("Deleted subscription and aliases restored after service restart")
-    router.send("sync; reboot")
-    router.boot()
+    shell("/etc/init.d/bloom disable && test ! -L /etc/rc.d/S18bloom && "
+          "/etc/init.d/bloom enable && test -x /etc/rc.d/S18bloom")
+    router.reboot()
     verify()
     traffic.dns()
     print("Reboot with procd and DNS OK")
@@ -338,6 +362,8 @@ def exercise(router, current):
             raise
 
     wait_for_route("off")
+    probes.ipv6(router)
+    probes.check("direct")
     add = "-4 route add local 0.0.0.0/0 dev lo table 177"
     private_ip = "/usr/share/bloom/route-bin/ip"
     shell(f"ip {add}")
@@ -356,18 +382,49 @@ def exercise(router, current):
     check_route("vpn")
     print("Immediate connection and duplicate route handling OK")
 
-    # While an active tunnel reloads, a brief interruption is acceptable.
-    # A single WAN request outside the tunnel fails this test, even if it recovers.
-    for resolver in (dns, updated, dns):
-        api("settings", {"dns": resolver}, "PUT")
-        deadline = time.monotonic() + 4
-        while time.monotonic() < deadline:
-            result = traffic.probe(timeout=1)
-            assert result in ("vpn", "blocked"), ("DNS change bypassed VPN", result)
-            time.sleep(.15)
+    shell("nft list chain inet bloom dns_guard")
+    probes.wait_dns(traffic.SECOND_DNS)
+    probes.check("vpn", (*probes.WATCH, "external_tcp", "router6", "udp443"), traffic.SECOND_DNS)
+    probes.check("blocked", ("http6", "udp6", "external6"))
+    with probes.protected("Three DNS changes", (*probes.WATCH, "router6", "udp6")):
+        for resolver in (dns, updated, dns):
+            api("settings", {"dns": resolver}, "PUT")
+            time.sleep(4)
+            wait_for_route("on")
+            probes.wait_dns(resolver["remote"])
+            probes.check("vpn", probes.WATCH, resolver["remote"])
+
+    with probes.protected("UDP/443 filter"):
+        api("settings", {"blockQuic": True}, "PUT")
+        time.sleep(4)
         wait_for_route("on")
-        check_route("vpn")
-    print("Changed LAN upstream DNS three times without direct HTTP")
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("blocked", ("udp443",))
+        probes.check("vpn", ("udp", "router"), traffic.REMOTE_DNS)
+        api("settings", {"blockQuic": False}, "PUT")
+        time.sleep(4)
+        wait_for_route("on")
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("vpn", ("udp443",), traffic.REMOTE_DNS)
+
+    with probes.protected("VPN server outage"):
+        traffic.refused.clear()
+        traffic.unavailable.set()
+        try:
+            assert traffic.refused.wait(8), "missing connection to offline VPN server"
+            probes.check("blocked", probes.WATCH)
+        finally:
+            traffic.unavailable.clear()
+        time.sleep(4)
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
+    with probes.protected("Reboot with Kill Switch"):
+        api("settings", {"autoConnect": True}, "PUT")
+        router.reboot()
+        router.login(current, password)
+        wait_for_route("on")
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
     api("disconnect", {})
     wait_for_route("off")
     check_route("direct")
@@ -376,8 +433,10 @@ def exercise(router, current):
     api("connect", {"force": True})
     wait_for_route("on")
     check_route("vpn")
-    router.stop_service()
-    check_route("blocked")
+    with probes.protected("Service stop with Kill Switch"):
+        router.stop_service()
+        check_route("blocked")
+        probes.check("blocked", probes.WATCH)
     print("Kill Switch distinguishes manual disconnect and service stop")
 
     shell("/etc/init.d/bloom start")
@@ -402,7 +461,8 @@ def exercise(router, current):
     wait_for_route("off")
     router.stage("install.sh", (fixtures.ROOT.parent / "release" / "install.sh").read_bytes())
     shell("sh /tmp/install.sh --uninstall -y")
-    shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && test ! -e /usr/share/bloom/route-bin && "
+    shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && test ! -L /etc/rc.d/S18bloom && "
+          "test ! -e /usr/share/bloom/route-bin && "
           "test -f /etc/bloom/settings.json && test -f /etc/bloom/panel-password")
     assert "table inet bloom" not in shell("nft list tables")
     traffic.route("direct")

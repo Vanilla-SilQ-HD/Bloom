@@ -1,6 +1,6 @@
-f8c51dc392ee86339eb9c15e374f74aa1e65c196c49c51a500c376e0ae601a1c  bloom-aarch64-0.1.1-ui2.tar.gz
-deedf182faae8d49dfbd14cdb29e39573d5aa6e61ce9763949ef7a6b441dd54f  bloom-armv7-0.1.1-ui2.tar.gz
-9d96422f55bbc969043df9da8c03292f42a94693213a2d949a4c0b3543c84a8d  bloom-mipsel-0.1.1-ui2.tar.gz
-0f0f2f0242cce6abac2d1625f1631744109a8fa40fff51e5883766c54d0b6407  bloom-mips-0.1.1-ui2.tar.gz
-bd6b6a1e45552cdb5bdab1c7cefb9ab36a9d8868b2742df8d779b00986d3fbd8  bloom-riscv64-0.1.1-ui2.tar.gz
-b5275ec5b4c253a671177eddcecbff477286375d36cad526221a45bd3b37ec66  bloom-x86_64-0.1.1-ui2.tar.gz
+e8b5af5dbb719ce31c13ce9c02f08b8aaaee18eabef1b4c16d93fdaca42da5f5  bloom-aarch64-0.1.1-ui2.tar.gz
+3c2669a68f6e0a6d114f5b993a33595d9f03fa718d7ed7fcaa9f2a13ae989246  bloom-armv7-0.1.1-ui2.tar.gz
+fad55b114f734136c81819ad68225f47ff6d13452f7ecb81d8f8d971bdde1ee9  bloom-mipsel-0.1.1-ui2.tar.gz
+7d876b3b64a1d27af143c81d04778428fff95de6dbba9ca0f31896e3599a228a  bloom-mips-0.1.1-ui2.tar.gz
+50f18cebab5ef2ccb35bf88ad8c65ee845db6bda87b9522fada511924123440c  bloom-riscv64-0.1.1-ui2.tar.gz
+5b79f4f24379370821cd2977912eae3d17602bfbef6685dc3ab116d2e3aa9107  bloom-x86_64-0.1.1-ui2.tar.gz

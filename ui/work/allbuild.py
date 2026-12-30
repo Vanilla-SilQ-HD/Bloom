@@ -33,8 +33,8 @@ for name in ['app.js','index.html','i18n/en.json']:
 
 def openwrt_service(archive):
     # Preserve the payload and all existing tar offsets except the init script.
-    # Only the daemon inherits this private lookup path. Entware uses S99bloom.
-    helpers = {name: Path("openwrt", name).read_bytes() for name in ("ip", "nft")}
+    # Entware uses S99bloom and never installs the OpenWrt helpers.
+    helpers = {name: Path("openwrt", name).read_bytes() for name in ("ip", "nft", "boot-guard")}
     for name, body in helpers.items():
         check(body.startswith(b"#!/bin/sh\n") and b"\r" not in body, "OpenWrt " + name)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
@@ -43,6 +43,15 @@ def openwrt_service(archive):
         before = b"\tprocd_open_instance\n"
         check(script.count(before) == 1, "unexpected procd setup")
         script = script.replace(before, before + b"\tprocd_set_param env PATH=/usr/share/bloom/route-bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
+        # rc.common's disable and Bloom's uninstall both remove S??bloom.
+        # Recreate the early link on every enable, including a manual re-enable.
+        start = b"start_service() {"
+        park = b'\t"$PROG" park'
+        check(script.count(start) == script.count(park) == 1, "unexpected init script")
+        script = script.replace(start, b'if [ "$action" = enable ]; then\n'
+                                b'\tln -sf /usr/share/bloom/route-bin/boot-guard "$IPKG_INSTROOT/etc/rc.d/S18bloom" || exit 1\n'
+                                b'fi\n\n' + start)
+        script = script.replace(park, b'\tPATH=/usr/share/bloom/route-bin:$PATH "$PROG" park')
         end = tf.offset
         check(not any(archive[end:]), "unexpected tar trailer")
         check(init.offset_data == init.offset + 512 and

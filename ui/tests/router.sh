@@ -10,7 +10,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   trap 'rm -rf -- "$stage"' EXIT
   mkdir -p "$stage/ui/tests" "$stage/ui/outputs/release"
   cp ../VERSION "$stage/"
-  cp tests/fixtures.py tests/router.py tests/traffic.py "$stage/ui/tests/"
+  cp tests/fixtures.py tests/router.py tests/traffic.py tests/probes.py "$stage/ui/tests/"
   cp -R outputs/fixtures "$stage/ui/outputs/"
   arch=${BLOOM_TEST_ARCH:-x86_64}
   cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-"$arch"-fork-*.tar.gz \

@@ -11,6 +11,7 @@ ARCHS="aarch64 x86_64 armv7 mipsel mips riscv64"
 LOG=/tmp/bloom-install.log
 WORK=""
 SNAP=""
+UPGRADE_DNS=0
 
 usage() {
 	cat <<'EOF'
@@ -48,6 +49,10 @@ die() {
 	exit 1
 }
 cleanup_work() {
+	if [ "$UPGRADE_DNS" = 1 ]; then
+		nft delete table inet "bloom_upgrade_$$" >> "$LOG" 2>&1 || warn "Временное правило DNS истечёт через 10 минут"
+		UPGRADE_DNS=0
+	fi
 	[ -z "$WORK" ] || rm -rf "$WORK"
 	[ -z "$SNAP" ] || rm -rf "$SNAP"
 }
@@ -914,6 +919,7 @@ snapshot() {
 		fi
 	else
 		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
+			/etc/rc.d/S18bloom "$SHARE/route-bin/boot-guard" \
 			/lib/upgrade/keep.d/bloom "$SHARE/route-bin/ip" "$SHARE/route-bin/nft" /usr/share/luci/menu.d/luci-app-bloom.json \
 			/usr/share/rpcd/acl.d/luci-app-bloom.json /www/luci-static/resources/view/bloom/open.js
 	fi
@@ -952,7 +958,31 @@ snapshot() {
 	return 1
 }
 
+protected_dns() {
+	[ "$(jsonfilter -i "$DATA/settings.json" -e '@.killSwitch' 2>/dev/null)" = true ] &&
+		[ "$(jsonfilter -i "$DATA/settings.json" -e '@.dns.interceptLan' 2>/dev/null)" = true ] &&
+		[ "$(jsonfilter -i "$DATA/selection.json" -e '@.wantOn' 2>/dev/null)" = true ]
+}
+
+guard_upgrade_dns() {
+	[ "$PLATFORM" = openwrt ] && [ "$INSTALLED" != none ] && protected_dns || return 0
+	nft list chain inet bloom dns_guard >/dev/null 2>&1 && return 0
+	uid=$(awk -F: '$1 == "dnsmasq" && $3 ~ /^[1-9][0-9]*$/ { print $3; exit }' /etc/passwd)
+	[ -n "$uid" ] || return 0
+	# Старый bloom park заменяет таблицу bloom целиком. Отдельное правило
+	# переживает остановку, а при SIGKILL установщика истекает в ядре.
+	nft -f - >> "$LOG" 2>&1 <<EOF || return 1
+create table inet bloom_upgrade_$$
+add set inet bloom_upgrade_$$ ports { type inet_service; flags timeout; timeout 10m; }
+add element inet bloom_upgrade_$$ ports { 53 }
+add chain inet bloom_upgrade_$$ guard { type filter hook output priority -5; policy accept; }
+add rule inet bloom_upgrade_$$ guard oifname != "lo" meta skuid $uid meta l4proto { tcp, udp } th dport @ports reject
+EOF
+	UPGRADE_DNS=1
+}
+
 begin_upgrade() {
+	guard_upgrade_dns || die "не удалось защитить DNS при обновлении. Служба не остановлена"
 	service_stop || die "не удалось остановить Bloom. Обновление отменено до замены файлов"
 	if [ "$INSTALLED" != none ] && ! snapshot; then
 		[ "$WAS_RUNNING" = 1 ] && service_start
@@ -1004,6 +1034,14 @@ fail() {
 }
 verify_new() {
 	health_ok 60 || fail "служба Bloom не запустилась ($HEALTH_REASON)"
+	if [ "$UPGRADE_DNS" = 1 ] && [ -x "$SHARE/route-bin/boot-guard" ]; then
+		waited=0
+		while protected_dns && ! nft list chain inet bloom dns_guard >/dev/null 2>&1; do
+			[ "$waited" -lt 30 ] || fail "служба не включила защиту DNS"
+			sleep 1
+			waited=$((waited + 1))
+		done
+	fi
 	if [ "$VPN_WAS_OK" = 1 ]; then
 		say "Проверяю интернет через VPN (до 2 минут)…"
 		health_ok 120 --vpn || fail "$HEALTH_REASON"

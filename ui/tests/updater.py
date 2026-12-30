@@ -72,6 +72,9 @@ init = Path("/etc/init.d/bloom")
 init.write_text("#!/bin/sh /etc/rc.common\n")
 init.chmod(0o755)
 Path("/etc/rc.common").write_text("""case "$2" in
+  enable) mkdir -p /etc/rc.d
+          action=enable
+          . "$1" ;;
   running) test -e /proc/$(cat /tmp/daemon.pid)/exe ;;
   stop) kill "$(cat /tmp/daemon.pid)" 2>/dev/null || true
         for n in $(seq 1 60); do
@@ -79,6 +82,7 @@ Path("/etc/rc.common").write_text("""case "$2" in
           sleep .1
         done ;;
   start) if test -f /tmp/fail-once; then
+           test -x /etc/rc.d/S18bloom || exit 1
            /usr/bin/bloom version > /tmp/failed-version
            echo '{}' > /etc/bloom/settings.json
            echo new > /etc/bloom/new-only
@@ -176,6 +180,7 @@ try:
             assert path.read_bytes() == content, path
         assert not (conf / "new-only").exists()
         assert not (marker.parent / "route-bin").exists()
+        assert not Path("/etc/rc.d/S18bloom").is_symlink()
         assert not Path("/etc/hotplug.d/iface/90-bloom").exists()
         assert not list(Path("/tmp").glob("bloom-rollback.*"))
         assert not list(Path("/etc").glob("bloom.rollback.*"))

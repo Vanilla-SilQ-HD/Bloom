@@ -3,6 +3,7 @@ import fcntl
 import http.server
 import http.client
 import os
+import re
 import socket
 import socketserver
 import struct
@@ -14,15 +15,25 @@ import uuid
 LAN = "192.168.1.1"
 CLIENT = "192.168.1.2"
 PROVIDER = "10.77.0.1"
-SECOND_DNS = "10.77.0.4"
 TUNNEL = "10.77.0.3"
 # The engine exempts documentation and private IPs from its normal routing
-# rules. This public-looking IP exists only on the provider namespace's loopback.
+# rules. The public-looking addresses below exist only in the isolated lab.
+REMOTE_DNS = "9.9.9.9"
+SECOND_DNS = "1.1.1.1"
+LAN6 = "2001:4860:ffff:88::1"
+CLIENT6 = "2001:4860:ffff:88::2"
+PROVIDER6 = "2001:4860:ffff:77::1"
+WAN6 = "2001:4860:ffff:77::2"
+SITE6 = "2001:4860:4860::8844"
 SITE = "8.8.4.4"
 ID = uuid.uuid4()
 LINK = f"vless://{ID}@{TUNNEL}:8443?encryption=none&security=none&type=tcp#Demo"
 PAYLOAD = {}
 via_vpn = threading.Event()
+unavailable = threading.Event()
+refused = threading.Event()
+packet_lock = threading.Lock()
+received = {}
 
 
 def ip(*args):
@@ -64,17 +75,44 @@ class Packages(http.server.BaseHTTPRequestHandler):
 QUESTION = b"\x04demo\x07example\x03net\0\0\1\0\1"
 
 
-class Resolver(socketserver.BaseRequestHandler):
+def observe(message, tunnel, host, port):
+    # Record arrival, including packets whose replies never reach the client.
+    match = re.search(rb"b23[0-9a-f]{12}", message.lower())
+    if match:
+        with packet_lock:
+            received.setdefault(match[0], set()).add(("vpn" if tunnel else "direct", host, port))
+
+
+def answer(query):
+    if len(query) < 17 or b"\0" not in query[12:]:
+        return
+    q = query[12:query.index(b"\0", 12) + 5].lower()
+    # Accept a fresh name per probe so neither dnsmasq nor Bloom can answer from cache.
+    found = q == QUESTION or re.fullmatch(rb"\x0fb23[0-9a-f]{12}\x07example\x03net\0\0\x01\0\x01", q)
+    header = query[:2] + struct.pack("!5H", 0x8180 if found else 0x8183, 1, int(bool(found)), 0, 0)
+    record = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 1, 4) + socket.inet_aton(SITE) if found else b""
+    return header + query[12:12+len(q)] + record
+
+
+def frame(message):
+    return struct.pack("!H", len(message)) + message
+
+
+def read_exact(conn, n):
+    data = conn.recv(n, socket.MSG_WAITALL)
+    if len(data) != n:
+        raise EOFError
+    return data
+
+
+class Datagram(socketserver.BaseRequestHandler):
     def handle(self):
-        query, udp = self.request
-        if len(query) < 17 or b"\0" not in query[12:]:
-            return
-        q = query[12:query.index(b"\0", 12) + 5]
-        # A forwarding resolver may vary the case of labels in the query.
-        found = q.lower() == QUESTION
-        header = query[:2] + struct.pack("!5H", 0x8180 if found else 0x8183, 1, int(found), 0, 0)
-        answer = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 1, 4) + socket.inet_aton(SITE) if found else b""
-        udp.sendto(header + q + answer, self.client_address)
+        data, udp = self.request
+        host, port = udp.getsockname()[:2]
+        observe(data, False, host, port)
+        reply = answer(data) if port == 53 else data
+        if reply:
+            udp.sendto(reply, self.client_address)
 
 
 class Endpoint(socketserver.BaseRequestHandler):
@@ -82,30 +120,58 @@ class Endpoint(socketserver.BaseRequestHandler):
     def handle(self):
         with self.request as conn:
             conn.settimeout(4)
-            tunnel = conn.getsockname()[0] == TUNNEL
+            host, port = conn.getsockname()[:2]
+            tunnel = host == TUNNEL
+            command = 1
+            header = b""
 
             def read(n):
-                data = conn.recv(n, socket.MSG_WAITALL)
-                if len(data) != n:
-                    raise EOFError
-                return data
+                return read_exact(conn, n)
+
+            def length():
+                return int.from_bytes(read(2), "big")
 
             try:
                 if tunnel:
+                    if unavailable.is_set():
+                        refused.set()
+                        return
                     if read(17) != b"\0" + ID.bytes:
                         return
                     read(read(1)[0])
-                    command, port, address_type = struct.unpack("!BHB", read(4))
-                    if command != 1 or port != 80:
+                    command = read(1)[0]
+                    header = b"\0\0"
+                    if command == 3:
+                        # Only one XUDP New frame to an IPv4 destination per test socket.
+                        meta = read(length())
+                        if len(meta) < 12 or meta[2:5] != b"\1\1\2" or meta[7] != 1:
+                            return
+                        port = int.from_bytes(meta[5:7], "big")
+                        host = socket.inet_ntoa(meta[8:12])
+                        header += frame(meta[:2] + b"\2\1" + meta[4:12])
+                    elif command in (1, 2):
+                        port = length()
+                        kind = read(1)[0]
+                        if kind != 1:
+                            return
+                        host = socket.inet_ntoa(read(4))
+                    else:
                         return
-                    if address_type not in (1, 2, 3):
-                        return
-                    address = read({1: 4, 3: 16}.get(address_type) or read(1)[0])
+                if command in (2, 3) or port == 53:
+                    data = read(length())
+                    observe(data, tunnel, host, port)
+                    reply = answer(data) if port == 53 else data
+                    if reply:
+                        conn.sendall(header + frame(reply))
+                    return
+                if port != 80:
+                    return
                 first = conn.makefile("rb").readline(1024)
                 if not first.startswith((b"GET ", b"HEAD ")):
                     return
-                if b" /demo " in first:
-                    if tunnel and address != socket.inet_aton(SITE):
+                observe(first, tunnel, host, port)
+                if b" /demo " in first or b" /demo/" in first:
+                    if tunnel and host != SITE:
                         return
                     data = b"vpn" if tunnel else b"direct"
                     if tunnel:
@@ -114,9 +180,17 @@ class Endpoint(socketserver.BaseRequestHandler):
                                 + b"\r\nConnection: close\r\n\r\n" + data)
                 else:
                     response = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
-                conn.sendall((b"\0\0" if tunnel else b"") + response)
+                conn.sendall(header + response)
             except (OSError, EOFError):
                 return
+
+
+class TCP6(socketserver.ThreadingTCPServer):
+    address_family = socket.AF_INET6
+
+
+class UDP6(socketserver.ThreadingUDPServer):
+    address_family = socket.AF_INET6
 
 
 def serve(server):
@@ -129,15 +203,24 @@ def setup():
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
     client = tap("client", CLIENT)
     ip("route", "add", "default", "via", LAN)
+    ip("-6", "addr", "add", CLIENT6 + "/64", "dev", "client", "nodad")
+    ip("-6", "route", "add", "default", "via", LAN6)
     os.unshare(os.CLONE_NEWNET)
     try:
         provider = tap("provider", PROVIDER)
-        for address in (SITE, TUNNEL, SECOND_DNS):
+        for address in (SITE, TUNNEL, REMOTE_DNS, SECOND_DNS):
             ip("addr", "add", address + "/32", "dev", "lo")
-        for dns_address in (PROVIDER, SECOND_DNS):
-            serve(socketserver.ThreadingUDPServer((dns_address, 53), Resolver))
-        for address in [(TUNNEL, 8443), (SITE, 80)]:
-            serve(socketserver.ThreadingTCPServer(address, Endpoint))
+        ip("-6", "addr", "add", PROVIDER6 + "/64", "dev", "provider", "nodad")
+        ip("-6", "addr", "add", SITE6 + "/128", "dev", "lo", "nodad")
+        ip("-6", "route", "add", CLIENT6 + "/128", "via", WAN6)
+        for host in (PROVIDER, REMOTE_DNS, SECOND_DNS, SITE6):
+            serve((UDP6 if ":" in host else socketserver.ThreadingUDPServer)((host, 53), Datagram))
+            serve((TCP6 if ":" in host else socketserver.ThreadingTCPServer)((host, 53), Endpoint))
+        for host in (SITE, SITE6):
+            for port in (443, 19090):
+                serve((UDP6 if ":" in host else socketserver.ThreadingUDPServer)((host, port), Datagram))
+            serve((TCP6 if ":" in host else socketserver.ThreadingTCPServer)((host, 80), Endpoint))
+        serve(socketserver.ThreadingTCPServer((TUNNEL, 8443), Endpoint))
     finally:
         os.setns(lan_net, 0)
         os.close(lan_net)
@@ -160,13 +243,14 @@ def dns_query():
 def dns():
     # netifd can finish before dnsmasq binds the LAN socket. Never retry
     # an incorrect answer or an HTTP routing assertion.
-    for attempt in range(1, 6):
+    deadline = time.monotonic() + 40
+    while True:
         try:
             return dns_query()
         except (TimeoutError, ConnectionRefusedError):
-            if attempt == 5:
+            if time.monotonic() >= deadline:
                 raise
-            print("Waiting for LAN DNS, attempt", attempt, flush=True)
+            print("Waiting for LAN DNS to accept requests", flush=True)
             time.sleep(1)
 
 
