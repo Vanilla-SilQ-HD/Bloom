@@ -136,6 +136,28 @@ try{return await send(method,path,body,opts);}
 finally{if(dns)dnsUntil=performance.now()+1500;changing=false;}
 }
 async function send(method,path,body,opts={}){"""%busy)
+# A running engine does not guarantee internet access through the tunnel.
+health=(w/'health.js').read_text('utf8').splitlines()
+health='\n'.join(line.strip() for line in health if not line.lstrip().startswith('//'))
+js=swap(js, 'const __model=(()=>', health+'\nconst __model=(()=>')
+js=swap(js, 'store.state=null;', 'store.state=null;vpnHealth.watch();')
+js=swap(js, "netprobe:()=>request('GET','/netprobe')",
+        "netprobe:()=>request('GET','/netprobe',undefined,{signal:window.AbortSignal?.timeout?.(8000)})")
+js=swap(js, "const init={method,credentials:", "const init={method,signal:opts.signal,credentials:")
+running=register('VPN включён','VPN on')
+down=register('Сбой проверки VPN','VPN check failed')
+unknown=register('Доступ через VPN не проверен','VPN access unverified')
+js=swap(js, "st==='on'?`${esc(t('Подключено')) } ·",
+        "st==='on'&&vpnHealth.status<0?esc(t("+down+")):st==='on'?`${esc(vpnHealth.status?t('Подключено'):t("+running+")) } ·")
+js=swap(js, 'o.set(orbState(st),', "o.set(st==='on'&&vpnHealth.status<0?'error':orbState(st),")
+js=swap(js, 'class="dk-chip" data-st="${esc(st) }"',
+        'class="dk-chip" data-st="${st===\'on\'&&vpnHealth.status!==1?vpnHealth.status?\'error\':\'unknown\':esc(st) }"')
+js=swap(js, "if(st==='on'&&ex&&ex.ip)", "if(st==='on'&&vpnHealth.status===1&&ex&&ex.ip)",2)
+js=swap(js, "else if(st==='on')text=t('Нажмите, чтобы отключиться');",
+        "else if(st==='on'){text=vpnHealth.status<0?t("+down+"):vpnHealth.status?t('Нажмите, чтобы отключиться'):t("+unknown+");if(vpnHealth.status<0)cls=' is-danger';}")
+js=swap(js, "}else if(st==='on'||st==='connecting'||st==='reconnecting'){body=",
+        """}else if(st==='on'){body=`<p class="dk-muted${vpnHealth.status<0?' is-danger':'' }">${esc(vpnHealth.status<0?t(%s):vpnHealth.status?t(%s):t(%s)) }</p>`;
+}else if(st==='connecting'||st==='reconnecting'){body="""%(down,running,unknown))
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
 check(len(applied)==554 and not skipped,(len(applied),skipped))

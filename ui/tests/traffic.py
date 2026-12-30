@@ -73,10 +73,16 @@ class Packages(http.server.BaseHTTPRequestHandler):
 
 
 QUESTION = b"\x04demo\x07example\x03net\0\0\1\0\1"
+GATEWAY = b"\x07gateway\x04test\0"
+bootstrap_queries = []
+dns_failure = threading.Event()
 
 
 def observe(message, tunnel, host, port):
     # Record arrival, including packets whose replies never reach the client.
+    if port == 53 and message[12:].lower().startswith(GATEWAY):
+        with packet_lock:
+            bootstrap_queries.append((tunnel, host, message[12 + len(GATEWAY):12 + len(GATEWAY) + 2]))
     match = re.search(rb"b23[0-9a-f]{12}", message.lower())
     if match:
         with packet_lock:
@@ -87,6 +93,12 @@ def answer(query):
     if len(query) < 17 or b"\0" not in query[12:]:
         return
     q = query[12:query.index(b"\0", 12) + 5].lower()
+    if q.startswith(GATEWAY) and not dns_failure.is_set():
+        # A-only host. An AAAA question must return NOERROR with no answer.
+        ipv4 = q == GATEWAY + b"\0\1\0\1"
+        head = query[:2] + struct.pack("!5H", 0x8180, 1, int(ipv4), 0, 0)
+        rr = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 5, 4) + socket.inet_aton(TUNNEL)
+        return head + query[12:12+len(q)] + (rr if ipv4 else b"")
     # Accept a fresh name per probe so neither dnsmasq nor Bloom can answer from cache.
     found = q == QUESTION or re.fullmatch(rb"\x0fb23[0-9a-f]{12}\x07example\x03net\0\0\x01\0\x01", q)
     header = query[:2] + struct.pack("!5H", 0x8180 if found else 0x8183, 1, int(bool(found)), 0, 0)
@@ -152,9 +164,13 @@ class Endpoint(socketserver.BaseRequestHandler):
                     elif command in (1, 2):
                         port = length()
                         kind = read(1)[0]
-                        if kind != 1:
+                        if kind == 1:
+                            host = socket.inet_ntoa(read(4))
+                        elif kind == 2 and port == 80 and read(read(1)[0]) == b"cp.cloudflare.com":
+                            # Bloom sends a GET /generate_204 through VLESS to check connectivity.
+                            host = "cp.cloudflare.com"
+                        else:
                             return
-                        host = socket.inet_ntoa(read(4))
                     else:
                         return
                 if command in (2, 3) or port == 53:
@@ -197,7 +213,7 @@ def serve(server):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-def setup():
+def setup(*, diagnostics=False):
     if not __debug__ or os.geteuid() != 0 or int(open("/proc/self/uid_map").read().split()[2]) != 1:
         raise RuntimeError("Use unshare -Urn python3 tests/router.py")
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
@@ -210,6 +226,13 @@ def setup():
         provider = tap("provider", PROVIDER)
         for address in (SITE, TUNNEL, REMOTE_DNS, SECOND_DNS):
             ip("addr", "add", address + "/32", "dev", "lo")
+        if diagnostics:
+            # The daemon tests these TCP sockets to distinguish WAN loss from VPN loss.
+            # Accept and close on the simulated ISP only. Never contact an external host.
+            for address in (SECOND_DNS, "8.8.8.8", "77.88.8.8", "87.250.250.242"):
+                if address != SECOND_DNS:
+                    ip("addr", "add", address + "/32", "dev", "lo")
+                serve(socketserver.ThreadingTCPServer((address, 443), Endpoint))
         ip("-6", "addr", "add", PROVIDER6 + "/64", "dev", "provider", "nodad")
         ip("-6", "addr", "add", SITE6 + "/128", "dev", "lo", "nodad")
         ip("-6", "route", "add", CLIENT6 + "/128", "via", WAN6)

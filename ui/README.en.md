@@ -45,6 +45,21 @@ npm ci --ignore-scripts --no-audit --no-fund
 
 The tests launch Bloom with temporary settings and a random password in a loopback-only sandbox. Run `ui2relay.py` only through `multi.sh`. The sandbox provides a sample OpenWrt 24.10.2 release label. Tests cover HTTP responses, browser screens, language switching and strings. Results go to `work/<architecture>`. The report and combined ZIP go to `outputs`.
 
+<a id="bootstrap"></a>
+### Startup DNS for a VPN server hostname
+
+When client DNS travels through the VPN, Bloom may need the server address before the tunnel can carry DNS queries. For a fixed IP, a local DNS record may suffice. For a dynamic hostname, OpenWrt supports [an optional startup lookup](openwrt/bootstrap). No external resolver is built in.
+
+To enable it over SSH, create `/etc/bloom/bootstrap-dns` with a single line. Replace both example values with the lowercase server hostname and the IPv4 address of a trusted DNS resolver reachable before the VPN connects.
+
+```text
+vpn.example.net 192.0.2.53
+```
+
+Run `/etc/init.d/bloom restart` to apply the change. This briefly interrupts connectivity. Bloom performs the lookup when auto-connect and **DNS via VPN** are enabled, the VPN was left on, and the selected subscription contains a single server matching that hostname. Local records take priority.
+
+**What the resolver sees.** The router requests the A record over plain DNS outside the tunnel. The network operator may see the hostname. The helper does not forward client queries to that resolver. It writes the first IPv4 address to `/tmp/hosts/bloom-endpoint` for the standard OpenWrt `dnsmasq`. This record applies to the LAN until the service stops. Restart Bloom if the address changes. If the lookup fails, the dashboard remains available. To disable the lookup, remove the configuration file and restart the service.
+
 ### Installation and routing on OpenWrt
 
 After packaging, open `ui` on x86-64 Ubuntu with Python 3.12 or later. You need `bubblewrap`, `qemu-system-x86`, `qemu-system-arm`, `seabios`, `iproute2`, access to `/dev/net/tun` and support for user and network namespaces. The first two commands download the previous release, OpenWrt images and kernel modules and verify their SHA-256 hashes.
@@ -58,13 +73,17 @@ sh tests/updater.sh rollback
 sh tests/updater.sh auto
 sh tests/router.sh
 BLOOM_TEST_ARCH=aarch64 sh tests/router.sh
+sh tests/router.sh --startup
+BLOOM_TEST_ARCH=aarch64 sh tests/router.sh --startup
 ```
 
 Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
 
-The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.2, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
+The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.3, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
 
 For an active VPN upgrade with Kill Switch and DNS interception enabled, the installer creates a temporary `bloom_upgrade_<PID>` table if the old version lacks `dns_guard`. The installer deletes the table on exit. The port 53 entry expires after ten minutes even if the installer is killed.
+
+Use `--startup` to run the [clean install checks](tests/startup.py) in a separate isolated network. They cover two connections, WAN loss and a new address, cold boot using a server hostname, a failed startup DNS lookup and a manual disconnect.
 
 [Network probes](tests/probes.py) first verify all direct paths over IPv4 and IPv6 with the VPN off. The test uses unique DNS names and records arrivals at both the simulated ISP and VLESS server even if the client receives no reply. During three DNS changes, a VPN server outage, a protected reboot and service stop, any direct delivery of a monitored request fails the test. The UDP/443 echo checks filtering on that port. It does not negotiate QUIC.
 
@@ -72,9 +91,9 @@ To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests
 
 ## Versioning and publication
 
-1. Set [VERSION](../VERSION) without a prefix, for example `0.2.3`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
+1. Set [VERSION](../VERSION) without a prefix, for example `0.2.4`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
 2. Inspect `outputs/release/`. The `work/release.py` script copies six verified archives under versioned fork names without changing their bytes, then adds `install.sh` and `SHA256SUMS`. The manifest contains seven entries. No digital signature is provided.
-3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.3`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
+3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.4`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
 
 The built-in updater compares versions using `vX.Y.Z` tags. The installer also recognizes the legacy `bloom-v0.1.0` tag. Run the new `install.sh` once to migrate from that release to fork updates.
 

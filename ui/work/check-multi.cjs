@@ -16,8 +16,9 @@ return result};
 const stripped=js.replace(js.slice(js.indexOf('function displayProfile'),js.indexOf('function profileRow(')),'');
 const busy='Настройки сети применяются. Повторите через несколько секунд.';
 const all=decode(stripped);
-assert.equal(all.filter(([,s])=>s===busy).length,1);
-const before=decode(old),after=all.filter(([,s])=>s!==busy);
+const added=new Map([[busy,1],['Сбой проверки VPN',3],['Доступ через VPN не проверен',2],['VPN включён',2]]);
+for(const [text,n] of added)assert.equal(all.filter(([,s])=>s===text).length,n,text);
+const before=decode(old),after=all.filter(([,s])=>!added.has(s));
 assert.equal(before.length,after.length);
 let seen=new Set(),cases=0;
 for(let i=0;i<before.length;i++){
@@ -66,7 +67,55 @@ async function checkNetworkRequests(lang){
  assert.equal(sent.filter(s=>s==='/api/connect').length,2);
  console.log(lang,'DNS and connect interlock OK')
 }
+async function checkVpnHealth(){
+ const store={skew:3000}, reads=[], timers=new Set();
+ const sandbox={
+   Date:{now:()=>200000},
+   setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn),
+   __store:{store,on(){},emit(){}},
+   __api:{api:{netprobe:()=>new Promise((resolve,reject)=>reads.push({resolve,reject}))}}
+ };
+ vm.runInNewContext(js.slice(js.indexOf('const vpnHealth='),js.indexOf('const __model='))+
+     ';this.health=vpnHealth',sandbox,{timeout:1000});
+ const h=sandbox.health;
+ function start(serverKey){
+    store.state={connection:{status:'on',since:150000,serverKey},warnings:[]};
+    h.watch();
+ }
+ function poll(){
+    assert.equal(timers.size,1);
+    const [next]=timers;
+    timers.delete(next);
+    next();
+ }
+ async function answer(vpn,at=202000,vpnCut=false){
+    reads.shift().resolve({last:{sample:{at,vpn,vpnCut}}});
+    await new Promise(setImmediate);
+ }
+ start('one');
+ start('two');
+ await answer(true);
+ assert.equal(h.status,0,'ignore late result from previous server');
+ assert.equal(timers.size,0);
+ await answer(true,149999);
+ assert.equal(h.status,0,'ignore a sample before connection');
+ for(const [vpn,at,cut,expected] of [[true,204000,false,0],[null,202000,false,0],
+   [true,202000,true,-1],[false,202000,false,-1],[true,202000,false,1]]){
+    poll(); await answer(vpn,at,cut); assert.equal(h.status,expected);
+ }
+ for(const code of ['no_internet','vpn_unreachable','intercept_failed']){
+    store.state.warnings=[{code}]; assert.equal(h.status,-1);
+ }
+ store.state.warnings=[];
+ poll(); reads.shift().reject(new Error('offline')); await new Promise(setImmediate);
+ assert.equal(h.status,0);
+ poll(); store.state=null; h.watch();
+ await answer(true);
+ assert.equal(h.status,0); assert.equal(timers.size,0);
+ console.log('VPN sample lifetime, late responses and router warnings OK');
+}
 (async()=>{
+ await checkVpnHealth();
  for(const lang of ['ru','en']){
  await checkNetworkRequests(lang);
  const ix=lang==='ru'?0:1;

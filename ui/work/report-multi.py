@@ -16,7 +16,7 @@ for arch,p in packages.items():
     count=0
     shots=''
     for lang in ('ru','en'):
-        for suite,n in [('qa',21),('extra',15)]:
+        for suite,n in [('qa',23),('extra',15)]:
             d=w/arch/(suite+'-'+lang)
             log=read(d/'log.json')
             assert log['arch']==arch and log['lang']==lang and log['binary']==p['elf']
@@ -38,7 +38,9 @@ for arch,p in packages.items():
                     assert not re.search('[а-яёА-ЯЁ]',s.replace('Русский','')),(arch,screen)
                 assert not re.search(r'%(?:\d+\$)?s',s)
         shots+='<section><h3>'+lang.upper()+'</h3>'
-        for folder,screen,title in [('qa','about','О программе'),('qa','mobile-about','Обновления на телефоне'),('qa','routing','Маршрутизация'),('qa','diagnostics','Диагностика')]:
+        for folder,screen,title in [('qa','health-down','Сбой проверки VPN'),('qa','health-mobile','Сбой на телефоне'),
+                                    ('qa','about','О программе'),('qa','mobile-about','Обновления на телефоне'),
+                                    ('qa','routing','Маршрутизация'),('qa','diagnostics','Диагностика')]:
             data=base64.b64encode((w/arch/(folder+'-'+lang)/(screen+'.png')).read_bytes()).decode()
             shots+=f'<figure><figcaption>{title}</figcaption><img alt="{title} · {arch} · {lang}" src="data:image/png;base64,{data}"></figure>'
         shots+='</section>'
@@ -62,6 +64,7 @@ article{overflow:auto}table{background:white;border-collapse:collapse;text-align
 <h2>Что проверено</h2>
 <p>Исходные tar.gz сверены с SHA-256 <a href="https://github.com/Loretiks/bloom-router/releases/tag/v0.1.1">релиза v0.1.1</a>. До упаковки файлов OpenWrt сборщик проверил, что обратные замены ресурсов панели, номера версии и адреса репозитория возвращают исходный tar байт в байт. Затем он проверил сценарий запуска и команды ip и nft службы Bloom. Применено 554 правки из плана перевода. Для каждого языка проверены 937 ключей, 38 дополнительных случаев и обработка одновременных запросов подключения и смены DNS.</p>
 <p>Из каждого итогового архива извлечён исполняемый файл. Служба запускалась под QEMU user-mode 10.2.1 в изолированной среде WSL 2. Chrome через локальный посредник обращался к реальному API процесса. Проверены вход, переключение языка в обе стороны, перезагрузка, навигация, диагностика, маршрутизация и другие разделы при ширине 1366 и 390 пикселей. Проверены версия форка, ссылка на релизы, включение и отключение автообновления через панель и чтение сохранённого значения через API. Для мобильного режима проверены вход, настройки, раздел «О программе» и маршрутизация.</p>
+<p>Для проверки статуса VPN тест подставлял ответы API с активным процессом и меняющейся доступностью туннеля. Проверены сбой, устаревшие данные, восстановление и ручное отключение. На скриншотах показан тестовый сервер Lab.</p>
 <p>Работала только петлевая сеть. Каталог проверен в автономном режиме. Версия OpenWrt на скриншотах задана тестовой средой. Эти тесты не охватывают установку на физический роутер, работу модулей ядра, VPN и передачу трафика.</p>
 <h2>Скриншоты и контрольные суммы</h2><p>Раскройте строку нужной архитектуры, чтобы сравнить оба языка.</p>"""+''.join(blocks)+'</main></html>'
 report=out/'bloom-ui2-multi-report.html'

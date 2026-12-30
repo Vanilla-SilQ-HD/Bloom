@@ -305,11 +305,7 @@ def exercise(router, current):
     api("select", {"subscriptionId": sub, "serverKey": server["key"]})
     router.login(fixtures.PREVIOUS, "")
     api("connect", {"force": True})
-    # 0.2.2 can report "on" before dnsmasq has switched from the ISP.
-    # Establish a working tunnel on the old version before testing migration.
-    shell("for n in $(seq 1 40); do "
-          "logread | grep -qF 'using nameserver 127.0.0.1#12354' && exit 0; "
-          "sleep 1; done; exit 1")
+    # Check the real route immediately. An old dnsmasq log entry proves nothing.
     probes.wait_dns(traffic.REMOTE_DNS)
     probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
     password = secrets.token_urlsafe(24)
@@ -403,7 +399,8 @@ def exercise(router, current):
     probes.wait_dns(traffic.SECOND_DNS)
     probes.check("vpn", (*probes.WATCH, "external_tcp", "router6", "udp443"), traffic.SECOND_DNS)
     probes.check("blocked", ("http6", "udp6", "external6"))
-    with probes.protected("Three DNS changes", (*probes.WATCH, "router6", "udp6")):
+    with probes.protected("Three DNS changes", (*probes.WATCH, "external_tcp", "udp443",
+                                               "http6", "router6", "external6", "udp6")):
         for resolver in (dns, updated, dns):
             api("settings", {"dns": resolver}, "PUT")
             time.sleep(4)
@@ -486,19 +483,24 @@ def exercise(router, current):
     print("Uninstall preserved settings and removed service and interception rules")
 
 
-def main():
+def main(startup=False):
     fixtures.stage(router=True, offline=True)
     version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d\.\d\.\d", version) and version > fixtures.PREVIOUS
-    taps = traffic.setup()
+    taps = traffic.setup(diagnostics=startup)
     with tempfile.TemporaryDirectory(prefix="bloom-openwrt-") as temp:
         disk = Path(temp) / "router.img"
         # OpenWrt appends its own metadata after the single gzip stream.
         disk.write_bytes(zlib.decompress((fixtures.ROOT / "openwrt" / fixtures.IMAGE).read_bytes(), 31))
         router = Router(disk, taps)
         try:
-            exercise(router, version)
-            print("PASS OpenWrt", fixtures.PREVIOUS, "->", version)
+            if startup:
+                from startup import exercise_startup
+                exercise_startup(router, version)
+                print("PASS OpenWrt startup", version)
+            else:
+                exercise(router, version)
+                print("PASS OpenWrt", fixtures.PREVIOUS, "->", version)
         finally:
             router.close()
             for fd in taps:
@@ -506,4 +508,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--startup", action="store_true")
+    main(cli.parse_args().startup)

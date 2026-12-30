@@ -919,7 +919,7 @@ snapshot() {
 		fi
 	else
 		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
-			/etc/rc.d/S18bloom "$SHARE/route-bin/boot-guard" \
+			/etc/rc.d/S18bloom "$SHARE/route-bin/boot-guard" "$SHARE/route-bin/bootstrap" \
 			/lib/upgrade/keep.d/bloom "$SHARE/route-bin/ip" "$SHARE/route-bin/nft" /usr/share/luci/menu.d/luci-app-bloom.json \
 			/usr/share/rpcd/acl.d/luci-app-bloom.json /www/luci-static/resources/view/bloom/open.js
 	fi

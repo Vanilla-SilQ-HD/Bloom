@@ -168,16 +168,17 @@ jobs:
         run: sh ui/tests/dashboard.sh "${{ matrix.arch }}"
 
   router:
-    name: OpenWrt upgrade and routing (${{ matrix.arch }})
+    name: OpenWrt ${{ matrix.scenario }} (${{ matrix.arch }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         arch: [x86_64, aarch64]
+        scenario: [upgrade and routing, startup and WAN]
     env:
       BLOOM_TEST_ARCH: ${{ matrix.arch }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,8 +193,12 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends qemu-system-x86 qemu-system-arm seabios iproute2
           python3 ui/tests/fixtures.py --router
-      - name: Verify installation, restart, routing and uninstall on an isolated VM
+      - name: Verify upgrade, routing and uninstall on an isolated VM
+        if: matrix.scenario == 'upgrade and routing'
         run: sh ui/tests/router.sh
+      - name: Check first connection, WAN recovery and DNS during startup
+        if: matrix.scenario == 'startup and WAN'
+        run: sh ui/tests/router.sh --startup
 
   publish:
     name: Publish stable fork release

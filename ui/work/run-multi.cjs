@@ -123,6 +123,7 @@ async function run(browser,lang){
         await shot('lists-'+id)
     }
  }
+ await require('../tests/health.cjs')(pg,lang,origin,shot);
  console.log(lang,'errors',log.errors);assert.deepEqual(log.errors,[]);
  assert(!log.http.some(r=>r[2]>=400));log.ok=true
  }catch(e){console.error(lang,e.message,log.http.slice(-10),log.errors.slice(-3));log.failure=e.message;process.exitCode=1;
