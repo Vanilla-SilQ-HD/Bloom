@@ -30,11 +30,19 @@ class Router:
         if arm:
             args += ["-kernel", str(fixtures.ROOT / "openwrt" / fixtures.KERNEL),
                      "-append", "root=/dev/vda rootwait rw console=ttyAMA0"]
+        else:
+            # With QEMU 8.2 the second x86 reset can stall between GRUB and
+            # the kernel. Exit on guest reboot and boot the same disk again.
+            args.append("-no-reboot")
         for n, fd in enumerate(taps):
             args += ["-netdev", f"tap,id=n{n},fd={fd}", "-device",
                      f"virtio-net-pci,netdev=n{n},mac=52:54:00:11:22:0{n},romfile="]
-        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, pass_fds=taps)
+        self.args, self.taps = args, taps
+        self.launch()
+
+    def launch(self):
+        self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, pass_fds=self.taps)
         self.buffer = b""
         self.cookie = ""
 
@@ -96,9 +104,18 @@ class Router:
 
     def reboot(self):
         self.send("sync; reboot")
-        # A previous console can prompt again during shutdown. Wait for the
-        # new kernel before attempting a fresh serial handshake.
-        self.wait(rb"Linux version |kmodloader: done loading", 120)
+        if "-no-reboot" in self.args:
+            # Keep the LAN probes running across the reset. A hung guest or
+            # a failed emulator must still fail the test.
+            code = self.proc.wait(timeout=60)
+            self.proc.stdin.close()
+            self.proc.stdout.close()
+            if code != 0:
+                raise RuntimeError(f"QEMU exited during reboot with status {code}")
+            self.launch()
+        else:
+            # A previous console can prompt again during shutdown.
+            self.wait(rb"Linux version |kmodloader: done loading", 120)
         self.boot()
 
     def stage(self, name, data):
