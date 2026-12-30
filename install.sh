@@ -10,6 +10,7 @@ SIGN_KEY=""
 ARCHS="aarch64 x86_64 armv7 mipsel mips riscv64"
 LOG=/tmp/bloom-install.log
 WORK=""
+SNAP=""
 
 usage() {
 	cat <<'EOF'
@@ -46,7 +47,10 @@ die() {
 	cleanup_work
 	exit 1
 }
-cleanup_work() { [ -z "$WORK" ] || rm -rf "$WORK"; }
+cleanup_work() {
+	[ -z "$WORK" ] || rm -rf "$WORK"
+	[ -z "$SNAP" ] || rm -rf "$SNAP"
+}
 
 # Спросить «да/нет». Только в терминале и без -y; иначе — «да».
 confirm() {
@@ -795,7 +799,7 @@ if [ "$DRY" = 1 ]; then
 fi
 
 record_fork_version() {
-	printf '%s\n' "$FORK_VERSION" > "$SHARE/fork-version" || warn "не удалось записать версию форка"
+	printf '%s\n' "$FORK_VERSION" > "$SHARE/fork-version" || fail "не удалось записать версию форка"
 	say "Установлен форк Bloom $FORK_VERSION."
 	if [ "$FORK_VERSION" = 0.1.0 ]; then
 		warn "В этой версии встроенное обновление может вернуть оригинал. Для обновления форка запустите новый install.sh."
@@ -814,7 +818,8 @@ clear_upstream_cache() {
 
 save_panel_port() {
 	[ -n "$NEW_PANEL_PORT" ] || return 0
-	mkdir -p "$DATA" && echo "$NEW_PANEL_PORT" > "$DATA/panel-port" && log "порт панели: $NEW_PANEL_PORT"
+	mkdir -p "$DATA" && echo "$NEW_PANEL_PORT" > "$DATA/panel-port" || fail "не удалось сохранить порт панели"
+	log "порт панели: $NEW_PANEL_PORT"
 }
 
 if [ -n "$KMODS" ]; then
@@ -828,12 +833,6 @@ if [ -n "$KMODS" ]; then
 	fi
 fi
 
-# Неудача после того, как старую версию остановили: вернуть обычный интернет и объяснить.
-fail() {
-	net_restore
-	die "$1. Интернет на роутере работает напрямую (VPN выключен). Попробуйте ещё раз${2:+ или $2}"
-}
-
 # --- проверка новой версии и откат ------------------------------------------------------------------------------
 
 service_running() {
@@ -846,7 +845,16 @@ service_start() {
 	if [ "$PLATFORM" = entware ]; then "$INIT" start >> "$LOG" 2>&1; else /etc/init.d/bloom start >> "$LOG" 2>&1; fi
 }
 service_stop() {
-	[ -x "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1  # перехват с Kill Switch при этом остаётся (bloom park)
+	[ -x "$INIT" ] || return 0
+	"$INIT" stop >> "$LOG" 2>&1  # перехват с Kill Switch при этом остаётся (bloom park)
+	# procd завершает процесс асинхронно. В init-скрипте term_timeout равен 10 с.
+	waited=0
+	while service_running; do
+		[ "$waited" -lt 15 ] || return 1
+		sleep 1
+		waited=$((waited + 1))
+	done
+	return 0
 }
 # Панель слушает свой порт (по умолчанию 8090) — для версий без «bloom health».
 panel_listens() {
@@ -882,65 +890,124 @@ health_ok() {
 	return 1
 }
 
-# Обновление поверх установленной версии: её программа — в сторонке, пока новая не поднимется (откат). VPN работал
-# (служба запущена, VPN включён, сторож недавно отметил «интернет через VPN есть») — новая версия должна его поднять.
-PREV=""
-PREV_VERSION=""
+# Копируем только файлы, которыми управляет установщик, и каталог настроек.
+# snapshot создаётся после остановки службы, до первой записи новой версии.
+WAS_RUNNING=0
 VPN_WAS_OK=0
-# На Entware — сначала на накопителе: /tmp у Keenetic — оперативная память, её мало.
-if [ "$PLATFORM" = entware ]; then PREV_DIRS="/opt/tmp /tmp"; else PREV_DIRS=/tmp; fi
-if [ "$INSTALLED" != none ] && [ -x "$BIN" ]; then
-	PREV_VERSION=$("$BIN" version 2>/dev/null)
-	case "$PREV_VERSION" in bloom\ *) ;; *) PREV_VERSION="" ;; esac
-	if service_running && grep -qs '"wantOn"[[:space:]]*:[[:space:]]*true' "$DATA/selection.json" &&
+if service_running; then
+	WAS_RUNNING=1
+	if grep -qs '"wantOn"[[:space:]]*:[[:space:]]*true' "$DATA/selection.json" &&
 		[ -n "$(find /tmp/bloom-healthy -mmin -5 2>/dev/null)" ]; then
 		VPN_WAS_OK=1
 	fi
-	for dir in $PREV_DIRS; do rm -f "$dir/bloom.prev"; done
-	if [ -z "$PREV_VERSION" ]; then
-		log "прежняя программа не запускается — откатывать не на что"
-	else
-		for dir in $PREV_DIRS; do
-			# /opt/tmp — тот же накопитель, куда потом распакуется новая версия: места нужно и на неё.
-			room=$((OLD_KB + 4096))
-			[ "$dir" = /opt/tmp ] && room=$((OLD_KB + ${NEW_KB:-0} + 8192))
-			[ "$(free_kb "$dir")" -ge "$room" ] || continue
-			cp "$BIN" "$dir/bloom.prev" 2>> "$LOG" && { PREV="$dir/bloom.prev"; break; }
-			rm -f "$dir/bloom.prev"
-		done
-		[ -n "$PREV" ] || log "мало места для копии прежней версии ($PREV_DIRS) — без отката"
-	fi
-	log "откат: ${PREV:-нет} ($PREV_VERSION), VPN работал: $VPN_WAS_OK"
 fi
-rm -f /tmp/bloom-healthy  # отметку сторожа должна поставить уже новая версия
+snapshot() {
+	set -- "$BIN" "$INIT" "$DATA" "$SHARE/arch" "$SHARE/fork-version" "$SHARE/geoip.dat" \
+		"$SHARE/geosite.dat" "$SHARE/restore.sh" "$SHARE/uninstall.sh"
+	if [ "$PLATFORM" = entware ]; then
+		set -- "$@" /opt/sbin/bloom-off
+		if [ "$MERLIN" = 1 ]; then
+			set -- "$@" "$SHARE/merlin-hook.sh"
+			for hook in $MERLIN_HOOKS; do set -- "$@" "/jffs/scripts/$hook"; done
+		else
+			set -- "$@" /opt/etc/ndm/netfilter.d/90-bloom.sh
+		fi
+	else
+		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
+			/lib/upgrade/keep.d/bloom "$SHARE/route-bin/ip" "$SHARE/route-bin/nft" /usr/share/luci/menu.d/luci-app-bloom.json \
+			/usr/share/rpcd/acl.d/luci-app-bloom.json /www/luci-static/resources/view/bloom/open.js
+	fi
+	# Все пути заданы выше. Передаём tar относительные имена без glob и разбора вывода ls.
+	count=$#
+	missing=""
+	while [ "$count" -gt 0 ]; do
+		path=$1
+		shift
+		count=$((count - 1))
+		if [ -e "$path" ] || [ -L "$path" ]; then
+			set -- "$@" "${path#/}"
+		else
+			missing="$missing $path"
+		fi
+	done
+	size=$(cd / && du -sk "$@" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+	[ "$size" -ge "$OLD_KB" ] || return 1
+	dirs=/tmp
+	[ "$PLATFORM" = entware ] && dirs="/opt/tmp /tmp"
+	for dir in $dirs; do
+		[ -d "$dir" ] || continue
+		space=$(free_kb "$dir")
+		need=$((size + 4096))
+		[ "$dir" = /opt/tmp ] && need=$((need + NEED_KB))
+		[ "$space" -ge "$need" ] || continue
+		tmp=$(mktemp -d "$dir/bloom-rollback.XXXXXX") || continue
+		if (umask 077; cd / && tar -cf "$tmp/files.tar" "$@") 2>> "$LOG" &&
+			tar -tf "$tmp/files.tar" >/dev/null 2>> "$LOG" &&
+			{ [ "$dir" != /opt/tmp ] || [ "$(free_kb /opt)" -ge "$NEED_KB" ]; }; then
+			SNAP=$tmp
+			return 0
+		fi
+		rm -rf "$tmp"
+	done
+	return 1
+}
 
-# Новая версия не поднялась: вернуть прежнюю программу (обновление) или обычный интернет (новая установка).
-rollback() {  # $1 — причина
-	if [ -z "$PREV" ]; then
-		[ "$INSTALLED" = none ] && fail "служба Bloom не запустилась ($1; $LOG_HINT)"
-		fail "новая версия не запустилась ($1; $LOG_HINT), а копии прежней нет"
+begin_upgrade() {
+	service_stop || die "не удалось остановить Bloom. Обновление отменено до замены файлов"
+	if [ "$INSTALLED" != none ] && ! snapshot; then
+		[ "$WAS_RUNNING" = 1 ] && service_start
+		die "не удалось сохранить файлы Bloom для отката. Обновление отменено до замены файлов. Проверьте свободное место"
 	fi
-	say "Новая версия не запустилась ($1) — возвращаю прежнюю…"
-	service_stop
-	{ cp "$PREV" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN"; } >> "$LOG" 2>&1 ||
-		{ rm -f "$BIN.new" "$BIN"; cp "$PREV" "$BIN" && chmod 755 "$BIN"; } >> "$LOG" 2>&1
-	service_start
-	old=$(printf '%s' "$PREV_VERSION" | awk '{ print $2 }')
-	if ! health_ok 60; then
-		rm -f "$PREV"
-		fail "новая версия не запустилась ($1), а прежняя $old после возврата — тоже ($HEALTH_REASON; $LOG_HINT)"
+	rm -f /tmp/bloom-healthy
+	trap 'trap "" INT TERM HUP; fail "установка прервана"' INT TERM HUP
+}
+
+restore_snapshot() {
+	# Не удаляем настройки при ошибке распаковки. Прежняя и новая копии
+	# останутся доступны для ручного восстановления.
+	saved=""
+	if [ -d "$DATA" ] && [ ! -L "$DATA" ]; then
+		saved=$(mktemp -d "$DATA.rollback.XXXXXX") && mv "$DATA" "$saved/data" || return 1
 	fi
-	rm -f "$PREV"
-	die "новая версия не запустилась ($1) — вернул прошлую программу $old, она работает.
-  Остальные файлы Bloom — от новой версии. Для возврата укажите версию форка через --version."
+	for path in $missing; do
+		[ "$path" = "$DATA" ] || rm -f "$path" || return 1
+	done
+	rm -f "$BIN" "$BIN.new" || return 1
+	tar -xf "$SNAP/files.tar" -C / || return 1
+	if [ "$PLATFORM" = openwrt ]; then
+		rmdir "$SHARE/route-bin" 2>/dev/null || true
+		if [ -x "$INIT" ]; then
+			if [ "$WAS_ENABLED" = 1 ]; then "$INIT" enable; else "$INIT" disable; fi
+		fi
+		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+	fi
+	[ -z "$saved" ] || rm -rf "$saved"
+}
+
+fail() {
+	trap '' INT TERM HUP
+	if [ -z "$SNAP" ]; then
+		net_restore
+		die "$1 ($LOG_HINT)"
+	fi
+	say "$1. Восстанавливаю файлы и настройки Bloom…"
+	if ! service_stop || ! restore_snapshot >> "$LOG" 2>&1; then
+		keep=$SNAP
+		SNAP=""
+		die "не удалось завершить откат. Копия для восстановления: $keep/files.tar"
+	fi
+	if [ "$WAS_RUNNING" = 1 ]; then
+		service_start
+		health_ok 60 || die "прежние файлы восстановлены, но служба не запустилась ($HEALTH_REASON; $LOG_HINT)"
+	fi
+	die "восстановлены прежние файлы и настройки Bloom"
 }
 verify_new() {
-	health_ok 60 || rollback "$HEALTH_REASON"
+	health_ok 60 || fail "служба Bloom не запустилась ($HEALTH_REASON)"
 	if [ "$VPN_WAS_OK" = 1 ]; then
 		say "Проверяю интернет через VPN (до 2 минут)…"
-		health_ok 120 --vpn || rollback "$HEALTH_REASON"
+		health_ok 120 --vpn || fail "$HEALTH_REASON"
 	fi
-	rm -f "$PREV"
 }
 
 # Entware: зависимости, файлы в /opt, служба S99bloom и хук Keenetic (на Merlin — хуки /jffs/scripts).
@@ -971,13 +1038,8 @@ entware_copy() {
 	cp "$E/bloom-off" /opt/sbin/bloom-off && chmod 755 /opt/sbin/bloom-off || return 1
 	chmod 700 "$DATA"
 }
-# Не записалось (кончилось место): обновление — вернуть прежнюю программу, чтобы роутер не остался без Bloom.
-entware_failed() {  # $1 — что не вышло
+entware_failed() {
 	rm -rf "$X" "$BIN.new"
-	if [ -n "$PREV" ] && { [ ! -s "$BIN" ] || ! "$BIN" version >/dev/null 2>&1; }; then
-		{ rm -f "$BIN"; cp "$PREV" "$BIN" && chmod 755 "$BIN"; } >> "$LOG" 2>&1 && service_start &&
-			die "$1 (мало места на накопителе) — вернул прежнюю версию, она работает. Освободите место и повторите"
-	fi
 	fail "$1 (мало места на накопителе?)"
 }
 if [ "$PLATFORM" = entware ]; then
@@ -998,10 +1060,10 @@ if [ "$PLATFORM" = entware ]; then
 		pm_add $SOFT_DEPS || log "logger не поставился — журнал службы будет в /opt/var/log/bloom.log"
 	fi
 	say "Установка…"
-	service_stop
+	begin_upgrade
 	X="$WORK/x"
 	rm -rf "$X" && mkdir -p "$X"
-	# Места впритык — старую программу убрать до распаковки (копия для отката — в $PREV).
+	# Места впритык — старую программу убрать после создания копии.
 	[ "$RM_OLD_BIN" = 1 ] && rm -f "$BIN"
 	{ gzip -dc "$PKG" | tar -xf - -C "$X"; } >> "$LOG" 2>&1 && [ -s "$X/usr/bin/bloom" ] ||
 		entware_failed "не удалось распаковать архив"
@@ -1017,7 +1079,6 @@ if [ "$PLATFORM" = entware ]; then
 		service_start
 		verify_new
 	fi
-	rm -f "$PREV"
 	VERSION_NOW=$("$BIN" version 2>/dev/null)
 	[ -n "$VERSION_NOW" ] || fail "программа не запускается"
 	say ""
@@ -1043,7 +1104,7 @@ if [ "$PLATFORM" = entware ]; then
 fi
 
 say "Установка…"
-service_stop
+begin_upgrade
 save_panel_port  # до пакета: его postinst сразу запускает службу
 
 # Сохранить выбор пользователя при переходе с установленного пакета на архив.
@@ -1065,15 +1126,15 @@ case "$INSTALLED" in apk|opkg) pm_remove_keep_settings ;; esac
 [ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
 tar -xzf "$PKG" -C / >> "$LOG" 2>&1 || fail "не удалось распаковать архив (мало места?)"
 rm -rf /usr/share/bloom/entware
-mkdir -p /etc/bloom
+mkdir -p /etc/bloom || fail "не удалось создать каталог настроек"
 clear_upstream_cache
-echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware
+echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware || fail "не удалось записать версию OpenWrt"
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
 /etc/init.d/rpcd reload >/dev/null 2>&1
 [ -n "$LOCAL" ] || rm -f "$PKG"
 
 # Установка — явное желание пользоваться: автозапуск включён, служба запущена.
-/etc/init.d/bloom enable >> "$LOG" 2>&1
+/etc/init.d/bloom enable >> "$LOG" 2>&1 || fail "не удалось включить службу"
 service_start
 verify_new
 VERSION_NOW=$(/usr/bin/bloom version 2>/dev/null)

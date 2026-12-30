@@ -22,6 +22,13 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 - Built-in profile names, diagnostic messages and list descriptions follow the dashboard language. Custom profiles keep their original names.
 - Version 0.2.1 clarifies 12 more messages in both languages. The Kill Switch description distinguishes a VPN failure from a manual disconnect. DNS diagnostics now take the VPN connection state into account.
 
+## Changes in 0.2.2
+
+- While DNS settings are being applied, the dashboard temporarily blocks connection attempts. If you see the notice, try connecting again in a few seconds. You can still disconnect.
+- On OpenWrt, Bloom applies nftables changes one at a time. A duplicate local IPv4 route is accepted only when the route and the firewall mark rule match. The system `ip` and `nft` commands remain unchanged.
+- Archive upgrades need free space for a temporary copy of Bloom files and settings. If there is insufficient space, the installer stops before replacing files. If the new service fails to start, it restores the copy.
+- After importing a `.bloombackup` file, restart the Bloom service to apply changes to subscriptions. On OpenWrt, run `/etc/init.d/bloom restart`. This briefly interrupts the connection.
+
 ## Version and updates
 
 **About** lists the installed fork version, the upstream Bloom Router release and the VPN engine version separately. The sign-in screen and Diagnostics also show the fork version.
@@ -37,7 +44,7 @@ Starting with **Bloom 0.2.0**, the dashboard checks [Vanilla-SilQ-HD/Bloom relea
 
 ## Install or update the fork
 
-[Bloom 0.2.1](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.1) is based on Bloom Router **0.1.1**. [VERSION](VERSION) tracks the fork separately.
+The build in [VERSION](VERSION) is based on Bloom Router **0.1.1**. The manual installation example below uses [Bloom 0.2.1](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.1). The online commands download the latest stable release.
 
 Back up your settings and connect to the router over SSH as root. The following commands download the [latest stable installer](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) and check compatibility without installing anything.
 
@@ -80,7 +87,7 @@ Copy all three files into one directory on the router. From that directory run `
 
 [GitHub Actions](.github/workflows/build.yml) compares all six packages with the [reference hashes](ui/reference-sha256.txt) and tests both languages in Chrome. Each architecture is checked for login, language switching, navigation, update settings and all 256 dashboard resources. Publication requires a separate tag and all checks to pass. [Prepare a release](ui/README.en.md).
 
-A virtual x86-64 router running OpenWrt 24.10.2 tests installation, upgrade from 0.2.0, reboot, settings retention and uninstall. In an isolated network, a test client sends requests directly and through a local VLESS server. The tests also check traffic blocking. Physical routers and external VPN providers are outside the scope of these tests.
+Two virtual routers running OpenWrt 24.10.2 (x86-64 and ARM64) test the upgrade from 0.2.1, backup recovery, reboot and uninstall. A client on an isolated LAN checks whether HTTP requests reach the local VLESS server, go directly to the destination or get blocked. The tests change DNS during an active tunnel and while a VPN connection starts. Physical routers and external VPN providers are outside the scope of these tests.
 
 ## Upstream project and licenses
 

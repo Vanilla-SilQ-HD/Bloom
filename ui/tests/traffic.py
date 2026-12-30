@@ -8,11 +8,13 @@ import socketserver
 import struct
 import subprocess
 import threading
+import time
 import uuid
 
 LAN = "192.168.1.1"
 CLIENT = "192.168.1.2"
 PROVIDER = "10.77.0.1"
+SECOND_DNS = "10.77.0.4"
 TUNNEL = "10.77.0.3"
 # The engine exempts documentation and private IPs from its normal routing
 # rules. This public-looking IP exists only on the provider namespace's loopback.
@@ -68,7 +70,8 @@ class Resolver(socketserver.BaseRequestHandler):
         if len(query) < 17 or b"\0" not in query[12:]:
             return
         q = query[12:query.index(b"\0", 12) + 5]
-        found = q == QUESTION
+        # A forwarding resolver may vary the case of labels in the query.
+        found = q.lower() == QUESTION
         header = query[:2] + struct.pack("!5H", 0x8180 if found else 0x8183, 1, int(found), 0, 0)
         answer = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 1, 4) + socket.inet_aton(SITE) if found else b""
         udp.sendto(header + q + answer, self.client_address)
@@ -129,9 +132,10 @@ def setup():
     os.unshare(os.CLONE_NEWNET)
     try:
         provider = tap("provider", PROVIDER)
-        for address in (SITE, TUNNEL):
+        for address in (SITE, TUNNEL, SECOND_DNS):
             ip("addr", "add", address + "/32", "dev", "lo")
-        serve(socketserver.ThreadingUDPServer((PROVIDER, 53), Resolver))
+        for dns_address in (PROVIDER, SECOND_DNS):
+            serve(socketserver.ThreadingUDPServer((dns_address, 53), Resolver))
         for address in [(TUNNEL, 8443), (SITE, 80)]:
             serve(socketserver.ThreadingTCPServer(address, Endpoint))
     finally:
@@ -141,26 +145,47 @@ def setup():
     return client, provider
 
 
-def dns():
+def dns_query():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(6)
-        sock.sendto(struct.pack("!6H", 0x1204, 0x100, 1, 0, 0, 0) + QUESTION, (LAN, 53))
+        sock.settimeout(3)
+        sock.bind((CLIENT, 0))
+        sock.connect((LAN, 53))
+        token = os.urandom(2)
+        sock.send(token + struct.pack("!5H", 0x100, 1, 0, 0, 0) + QUESTION)
         answer = sock.recv(512)
-        assert answer[:2] == b"\x12\x04" and answer[6:8] == b"\0\1" and answer.endswith(socket.inet_aton(SITE))
+        assert answer[:2] == token and answer[2] & 0x80 and not answer[3] & 15, answer
+        assert answer[6:8] == b"\0\1" and answer.endswith(socket.inet_aton(SITE)), answer
 
 
-def route(expected):
+def dns():
+    # netifd can finish before dnsmasq binds the LAN socket. Never retry
+    # an incorrect answer or an HTTP routing assertion.
+    for attempt in range(1, 6):
+        try:
+            return dns_query()
+        except (TimeoutError, ConnectionRefusedError):
+            if attempt == 5:
+                raise
+            print("Waiting for LAN DNS, attempt", attempt, flush=True)
+            time.sleep(1)
+
+
+def probe(timeout=5):
     via_vpn.clear()
-    conn = http.client.HTTPConnection(SITE, 80, timeout=5)
+    conn = http.client.HTTPConnection(SITE, 80, timeout=timeout)
     try:
         conn.request("GET", "/demo")
         response = conn.getresponse()
         assert response.status == 200
         result = response.read().decode()
-    except (OSError, http.client.HTTPException) as exc:
-        print("LAN HTTP socket closed or blocked:", type(exc).__name__, str(exc))
+    except (OSError, http.client.HTTPException):
         result = "blocked"
     finally:
         conn.close()
+    return result
+
+
+def route(expected):
+    result = probe()
     assert result == expected and via_vpn.is_set() == (expected == "vpn"), (expected, result)
     print("LAN HTTP ->", result, flush=True)

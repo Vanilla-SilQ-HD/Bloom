@@ -7,7 +7,8 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 cp ../outputs/release/bloom-*-fork-*.tar.gz ../outputs/release/install.sh ../outputs/release/SHA256SUMS updater.py "$stage/"
 mkdir "$stage/previous"
-cp ../outputs/fixtures/previous/bloom-x86_64-fork-*.tar.gz ../outputs/fixtures/previous/SHA256SUMS ../outputs/fixtures/previous/install.sh "$stage/previous/"
+previous=$(BLOOM_TEST_ARCH=x86_64 python3 -B -c 'import fixtures; print(fixtures.BASELINE)')
+cp "$previous"/bloom-x86_64-fork-*.tar.gz "$previous/SHA256SUMS" "$previous/install.sh" "$stage/previous/"
 cd "$stage"
 (cd previous && sha256sum --ignore-missing -c SHA256SUMS >/dev/null)
 sha256sum -c SHA256SUMS >/dev/null

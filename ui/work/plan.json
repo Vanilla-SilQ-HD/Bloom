@@ -8813,8 +8813,8 @@
     "sws5k1 · app.js 3079",
     "Восстановлено",
     "Restored",
-    "Восстановление завершено",
-    "Restore complete",
+    "Копия восстановлена. Перезапустите Bloom, чтобы применить изменения подписок.",
+    "Backup restored. Restart Bloom to apply subscription changes.",
     "",
     "Термины",
     "RU + EN"

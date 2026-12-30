@@ -14,7 +14,10 @@ walk.full(a,n=>{if(n.type==='Literal'&&typeof n.value==='string'&&(/[\u0400-\u04
  result.push([n.loc.start.line,n.value])});
 return result};
 const stripped=js.replace(js.slice(js.indexOf('function displayProfile'),js.indexOf('function profileRow(')),'');
-const before=decode(old),after=decode(stripped);
+const busy='Настройки сети применяются. Повторите через несколько секунд.';
+const all=decode(stripped);
+assert.equal(all.filter(([,s])=>s===busy).length,1);
+const before=decode(old),after=all.filter(([,s])=>s!==busy);
 assert.equal(before.length,after.length);
 let seen=new Set(),cases=0;
 for(let i=0;i<before.length;i++){
@@ -27,8 +30,45 @@ for(let i=0;i<before.length;i++){
 }
 assert.equal(seen.size,937);
 const templ=(s)=>{let i=0;return s.replace(/%(?:(\d+)\$)?s|%%/g,(m,p)=>m==='%%'?'%':'V'+(p||++i))};
+async function checkNetworkRequests(lang){
+ let now=0, finish;
+ const sent=[],ok={ok:true,status:204};
+ const ctx={document:{documentElement:{}},FormData,performance:{now:()=>now},fetch:(path,init)=>{
+   if(path.startsWith('i18n/'))return {ok:true,json:async()=>en};
+   sent.push(path);
+   if(path==='/api/disconnect'||path==='/api/state')return ok;
+   return new Promise(resolve=>{finish=resolve});
+ }};
+ vm.runInNewContext(js.slice(js.indexOf('const __i18n'),js.indexOf('const __store'))+
+    ';this.api=__api.api;this.loc=__i18n',ctx,{timeout:1000});
+ await ctx.loc.setLang(lang);
+ const api=ctx.api, save=()=>api.putSettings({dns:{remote:'10.77.0.4'}});
+ const blocked={code:'network_busy',status:409,message:lang==='ru'?busy:
+    'Network settings are being applied. Try again in a few seconds.'};
+ const saving=save();
+ now=5000;
+ await assert.rejects(api.connect(),blocked);
+ await api.disconnect();
+ await api.state();
+ finish(ok);
+ await saving;
+ now+=1499;
+ await assert.rejects(api.connect(true),blocked);
+ assert.deepEqual(sent,['/api/settings','/api/disconnect','/api/state']);
+ now++;
+ const starting=api.connect(true);
+ await assert.rejects(save(),blocked);
+ finish({ok:false,status:503});
+ await assert.rejects(starting,{status:503});
+ const retry=api.connect();
+ finish(ok);
+ await retry;
+ assert.equal(sent.filter(s=>s==='/api/connect').length,2);
+ console.log(lang,'DNS and connect interlock OK')
+}
 (async()=>{
  for(const lang of ['ru','en']){
+ await checkNetworkRequests(lang);
  const ix=lang==='ru'?0:1;
  await env.loc.setLang(lang);
  for(const n of seen){

@@ -120,6 +120,22 @@ js=swap(js,"let banner='';\nconst r=u.result;",
         """rows.push('<a class="row" href="https://github.com/Vanilla-SilQ-HD/Bloom/releases" target="_blank" rel="noopener noreferrer">'+icon('external-link')+text('Vanilla-SilQ-HD/Bloom')+icon('chevron-right','row__chev')+'</a>');
 let banner='';
 const r=u.result;""")
+# A DNS save can trigger a deferred reconfiguration after its HTTP response.
+# Keep manual and forced connects out of that window. Never queue a VPN start
+# that could outlive logout or a later explicit disconnect.
+busy=register('Настройки сети применяются. Повторите через несколько секунд.',
+              'Network settings are being applied. Try again in a few seconds.')
+js=swap(js,"async function request(method,path,body,opts={}){",
+    """let changing=false,dnsUntil=0;
+async function request(method,path,body,opts){
+const dns=path==='/settings'&&method==='PUT'&&body?.dns;
+if(!dns&&path!=='/connect')return send(method,path,body,opts);
+if(changing||performance.now()<dnsUntil)throw new ApiError(409,'network_busy',t(%s));
+changing=true;
+try{return await send(method,path,body,opts);}
+finally{if(dns)dnsUntil=performance.now()+1500;changing=false;}
+}
+async function send(method,path,body,opts={}){"""%busy)
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
 check(len(applied)==554 and not skipped,(len(applied),skipped))

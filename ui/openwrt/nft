@@ -1,0 +1,25 @@
+#!/bin/sh
+# A settings cleanup and a connect transaction may overlap. Order Bloom's
+# transactions and its own firewall checks, leaving system-wide nft alone.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case "$*" in
+	"-f -"|"list table inet bloom"|"list tables") ;;
+	*) exec nft "$@" ;;
+esac
+if command -v flock >/dev/null 2>&1; then
+	exec 9>/var/run/bloom-nft.lock
+	flock 9 || exit 1
+	exec nft "$@"
+fi
+
+# Minimal OpenWrt images may omit flock. Limit the wait for a stalled writer.
+dir=/var/run/bloom-nft.$PPID
+attempt=0
+until mkdir "$dir" 2>/dev/null; do
+	[ "$attempt" -lt 15 ] || exit 1
+	attempt=$((attempt + 1))
+	sleep 1
+done
+trap 'rmdir "$dir"' EXIT
+nft "$@"

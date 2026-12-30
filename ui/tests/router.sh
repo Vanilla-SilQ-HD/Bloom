@@ -12,13 +12,14 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   cp ../VERSION "$stage/"
   cp tests/fixtures.py tests/router.py tests/traffic.py "$stage/ui/tests/"
   cp -R outputs/fixtures "$stage/ui/outputs/"
-  cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-x86_64-fork-*.tar.gz \
+  arch=${BLOOM_TEST_ARCH:-x86_64}
+  cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-"$arch"-fork-*.tar.gz \
     "$stage/ui/outputs/release/"
   chmod -R a+rX "$stage/ui"
   chmod 644 "$stage/VERSION"
   chmod 711 "$stage"
   cd "$stage/ui"
-  timeout -k 15 900 sudo -n unshare -Urn /usr/bin/python3 -Bu tests/router.py
+  timeout -k 15 900 sudo -n unshare -Urn env BLOOM_TEST_ARCH="$arch" /usr/bin/python3 -Bu tests/router.py
 else
   exec timeout -k 15 900 unshare -Urn python3 -Bu tests/router.py
 fi

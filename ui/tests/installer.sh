@@ -101,5 +101,38 @@ printf '{"latest":{"url":"%s/tag/v%s"}}\n' "$base" "$version" > /tmp/expected
 cp /tmp/expected /opt/etc/bloom/update-state.json
 sh /release/install.sh --arch x86_64 --local "/release/$pkg" --version "v$version" -y >log 2>&1 || { cat log; exit 1; }
 cmp /tmp/expected /opt/etc/bloom/update-state.json
+# Preserve a disabled service, existing hook, settings and password
+# during failed media writes and when neither volume can hold a snapshot.
+hook=/opt/etc/ndm/netfilter.d/90-bloom.sh
+echo '# previous hook' >> "$hook"
+echo '# previous init' >> /opt/etc/init.d/S99bloom
+echo previous > /opt/share/bloom/fork-version
+echo previous > /opt/etc/bloom/panel-password
+sha256sum "$hook" /opt/etc/init.d/S99bloom /opt/sbin/bloom /opt/share/bloom/* /opt/etc/bloom/* > /tmp/original
+failed_upgrade() {
+  if sh /release/install.sh --arch x86_64 --local "/release/$pkg" -y >log 2>&1; then
+    echo "Expected failed upgrade" >&2
+    exit 1
+  fi
+  grep -Fq "$1" log || { cat log; exit 1; }
+  sha256sum --quiet -c /tmp/original
+  test -z "$(find /opt /tmp -name 'bloom-rollback.*' -o -name 'bloom.rollback.*')"
+}
+printf '#!/bin/sh\necho "disk 100000 82000 18000 82%% /"\n' > tools/df
+chmod +x tools/df
+failed_upgrade 'Обновление отменено до замены файлов'
+rm tools/df
+cat >tools/cp <<'COPY'
+#!/bin/sh
+if [ "$2" = /opt/etc/ndm/netfilter.d/90-bloom.sh ]; then
+  echo damaged > "$2"
+  echo damaged > /opt/etc/bloom/settings.json
+  exit 1
+fi
+exec /usr/bin/cp "$@"
+COPY
+chmod +x tools/cp
+failed_upgrade 'восстановлены прежние файлы и настройки Bloom'
+echo "Entware rollback and low storage checks passed"
 echo "Installer checks passed for Bloom $version"
 TEST

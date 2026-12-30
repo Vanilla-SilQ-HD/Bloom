@@ -31,6 +31,49 @@ for name in ['app.js','index.html','i18n/en.json']:
 (work/'before/ui').mkdir(parents=True,exist_ok=True)
 (work/'before/ui/app.js').write_bytes(ref.original['app.js'][2])
 
+def openwrt_service(archive):
+    # Preserve the payload and all existing tar offsets except the init script.
+    # Only the daemon inherits this private lookup path. Entware uses S99bloom.
+    helpers = {name: Path("openwrt", name).read_bytes() for name in ("ip", "nft")}
+    for name, body in helpers.items():
+        check(body.startswith(b"#!/bin/sh\n") and b"\r" not in body, "OpenWrt " + name)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
+        init = tf.getmember("etc/init.d/bloom")
+        script = tf.extractfile(init).read()
+        before = b"\tprocd_open_instance\n"
+        check(script.count(before) == 1, "unexpected procd setup")
+        script = script.replace(before, before + b"\tprocd_set_param env PATH=/usr/share/bloom/route-bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
+        end = tf.offset
+        check(not any(archive[end:]), "unexpected tar trailer")
+        check(init.offset_data == init.offset + 512 and
+              (init.size + 511) // 512 == (len(script) + 511) // 512, "init block size")
+        names = tf.getnames()
+        check(not any(n.startswith("usr/share/bloom/route-bin") for n in names), "unexpected helper")
+    init.size = len(script)
+    packaged = io.BytesIO(archive)
+    packaged.seek(init.offset)
+    packaged.write(init.tobuf(tarfile.USTAR_FORMAT))
+    packaged.write(script.ljust((init.size + 511) // 512 * 512, b"\0"))
+    packaged.seek(0)
+    directory = "usr/share/bloom/route-bin"
+    with tarfile.open(fileobj=packaged, mode="a:", format=tarfile.USTAR_FORMAT) as tf:
+        entries = [(directory, tarfile.DIRTYPE, b"")]
+        entries.extend((directory + "/" + key, tarfile.REGTYPE, data) for key, data in helpers.items())
+        for name, kind, body in entries:
+            entry = tarfile.TarInfo(name)
+            entry.type, entry.mode, entry.mtime, entry.size = kind, 0o755, init.mtime, len(body)
+            tf.addfile(entry, io.BytesIO(body))
+    packed = packaged.getvalue()
+    with tarfile.open(fileobj=io.BytesIO(packed), mode="r:") as tf:
+        check(tf.getnames() == names + [name for name, _, _ in entries], "package entries")
+        check(tf.extractfile(init.name).read() == script, "init script")
+        for key, data in helpers.items():
+            check(tf.extractfile(directory + "/" + key).read() == data, key)
+    stop = init.offset_data + (init.size + 511) // 512 * 512
+    check(packed[:init.offset] == archive[:init.offset] and packed[stop:end] == archive[stop:end],
+          "unexpected change outside OpenWrt service")
+    return packed
+
 def build(arch):
     src=(work/f'bloom-{arch}.tar.gz').read_bytes()
     check(sha(src)==sources[arch]['sha256'],'source '+arch)
@@ -49,10 +92,7 @@ def build(arch):
               f'{arch}: unexpected version bytes at {i:#x}')
         output[base+i:base+i+len(old)]=new
     target=ref.out/f'bloom-{arch}-0.1.1-ui2.tar.gz'
-    target.write_bytes(gzip.compress(output,compresslevel=9,mtime=0))
-    archive=target.read_bytes()
-    restored=bytearray(gzip.decompress(archive))
-    check(restored==output,arch)
+    restored=bytearray(output)
     b,after=extract(restored,arch)
     for name,i in slots.items():
         old,new=blobs[name]
@@ -63,6 +103,10 @@ def build(arch):
         check(after[i:i+len(old)]==new,f'{arch}: version at {i:#x}')
         restored[b+i:b+i+len(old)]=old
     check(restored==tar,'changes outside UI, version or updater repository')
+    packed=openwrt_service(output)
+    target.write_bytes(gzip.compress(packed,compresslevel=9,mtime=0))
+    archive=target.read_bytes()
+    check(gzip.decompress(archive)==packed,arch)
     (work/arch).mkdir(exist_ok=True)
     (work/arch/'bloom').write_bytes(after)
     print(arch,sha(archive),len(archive),flush=True)

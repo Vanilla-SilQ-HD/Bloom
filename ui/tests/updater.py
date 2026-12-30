@@ -72,6 +72,7 @@ init = Path("/etc/init.d/bloom")
 init.write_text("#!/bin/sh /etc/rc.common\n")
 init.chmod(0o755)
 Path("/etc/rc.common").write_text("""case "$2" in
+  running) test -e /proc/$(cat /tmp/daemon.pid)/exe ;;
   stop) kill "$(cat /tmp/daemon.pid)" 2>/dev/null || true
         for n in $(seq 1 60); do
           test -e /proc/$(cat /tmp/daemon.pid)/exe || break
@@ -79,6 +80,9 @@ Path("/etc/rc.common").write_text("""case "$2" in
         done ;;
   start) if test -f /tmp/fail-once; then
            /usr/bin/bloom version > /tmp/failed-version
+           echo '{}' > /etc/bloom/settings.json
+           echo new > /etc/bloom/new-only
+           rm -f /etc/bloom/panel-password
            rm /tmp/fail-once
            exit 1
          fi
@@ -158,6 +162,9 @@ Path("/tmp/daemon.pid").write_text(str(proc.pid))
 try:
     if rollback:
         login(previous)
+        restore = marker.with_name("restore.sh")
+        restore.write_text("#!/bin/sh\n# previous release\n")
+        original = {p: p.read_bytes() for p in (init, restore, marker, conf / "panel-password")}
         Path("/tmp/fail-once").touch()
         run = subprocess.Popen(["sh", release / "install.sh", "--local", package, "-y"])
         # Reap the original daemon while the installer tests the failed start.
@@ -165,9 +172,16 @@ try:
         assert run.wait(timeout=110) != 0
         assert Path("/tmp/failed-version").read_text().split()[1] == version
         assert binfile.read_bytes() == client and marker.read_text().strip() == previous
+        for path, content in original.items():
+            assert path.read_bytes() == content, path
+        assert not (conf / "new-only").exists()
+        assert not (marker.parent / "route-bin").exists()
+        assert not Path("/etc/hotplug.d/iface/90-bloom").exists()
+        assert not list(Path("/tmp").glob("bloom-rollback.*"))
+        assert not list(Path("/etc").glob("bloom.rollback.*"))
         login(previous)
         subprocess.run([binfile, "health"], check=True, timeout=15)
-        print("Recovered previous executable and preserved settings after a failed start", previous)
+        print("Recovered previous files, init script, password and settings after a failed start", previous)
         sys.exit(0)
     if auto:
         print(time.strftime("%T"), "waiting for scheduled update, no active panel sessions")

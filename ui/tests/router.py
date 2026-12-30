@@ -1,4 +1,5 @@
 """Run a boot, installation, upgrade and routing test inside disposable OpenWrt."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import json
@@ -19,10 +20,15 @@ import traffic
 
 class Router:
     def __init__(self, disk, taps):
-        args = ["qemu-system-x86_64", "-no-user-config", "-nodefaults",
+        arm = fixtures.ARCH == "aarch64"
+        args = ["qemu-system-" + fixtures.ARCH, "-no-user-config", "-nodefaults",
                 "-display", "none", "-serial", "stdio", "-monitor", "none",
-                "-machine", "pc", "-cpu", "max", "-accel", "tcg,thread=multi",
+                "-machine", "virt" if arm else "pc", "-cpu", "cortex-a57" if arm else "max",
+                "-accel", "tcg,thread=multi",
                 "-m", "768", "-smp", "2", "-drive", f"file={disk},format=raw,if=virtio"]
+        if arm:
+            args += ["-kernel", str(fixtures.ROOT / "openwrt" / fixtures.KERNEL),
+                     "-append", "root=/dev/vda rootwait rw console=ttyAMA0"]
         for n, fd in enumerate(taps):
             args += ["-netdev", f"tap,id=n{n},fd={fd}", "-device",
                      f"virtio-net-pci,netdev=n{n},mac=52:54:00:11:22:0{n},romfile="]
@@ -85,6 +91,7 @@ class Router:
             raise TimeoutError("OpenWrt startup and LAN setup")
         print(self.shell('. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"; uname -r'))
         assert self.shell("uname -r") == "6.6.93"
+        assert self.shell("uname -m") == fixtures.ARCH
 
     def stage(self, name, data):
         assert re.fullmatch(r"[a-zA-Z0-9._~-]+", name)
@@ -125,6 +132,80 @@ class Router:
         finally:
             conn.close()
 
+    def overlap_dns_and_connect(self, dns):
+        # Only in the disposable guest. Slow the real first nft transaction
+        # inside Bloom's private command path. Do not fake a result or replace
+        # system nft. Concurrent HTTP requests bypass the browser interlock.
+        self.stage("slow-nft", b"""#!/bin/sh
+if [ "$1" = -f ] && mkdir /tmp/dns-pending 2>/dev/null; then sleep 5; fi
+exec /usr/sbin/nft "$@"
+""")
+        helper = "/usr/share/bloom/route-bin/nft"
+        self.shell("mkdir /tmp/dns-delay && chmod 755 /tmp/slow-nft && "
+                   "ln -s /tmp/slow-nft /tmp/dns-delay/nft && "
+                   f"cp -p {helper} /tmp/nft-original && "
+                   f"sed -i 's|^PATH=/usr/sbin|PATH=/tmp/dns-delay:/usr/sbin|' {helper}")
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                saved = pool.submit(self.api, "settings", {"dns": dns}, "PUT")
+                self.shell("for n in $(seq 1 10); do [ -d /tmp/dns-pending ] && exit 0; "
+                           "sleep 1; done; exit 1")
+                assert not saved.done(), "DNS write already returned"
+                result = self.api("connect", {"force": True})
+                assert result["connection"]["status"] == "on"
+                assert traffic.probe() != "direct", "VPN reported on while LAN used WAN"
+                assert saved.result()["dns"]["remote"] == dns["remote"]
+        finally:
+            self.shell(f"cp -p /tmp/nft-original {helper}")
+
+    def stop_service(self):
+        # procd acknowledges the request before the old daemon exits.
+        # Wait until it can no longer answer a login intended for its successor.
+        self.shell("/etc/init.d/bloom stop && "
+                   "for n in $(seq 1 25); do "
+                   "if ! pidof bloom >/dev/null && ! /etc/init.d/bloom running; then exit 0; fi; "
+                   "sleep 1; done; exit 1")
+
+    def check_backup(self, sub):
+        def post(path, body, content_type):
+            conn = http.client.HTTPConnection(traffic.LAN, 8090, timeout=100)
+            try:
+                conn.request("POST", "/api/" + path, body, {"Content-Type": content_type,
+                             "Cookie": self.cookie, "Origin": f"http://{traffic.LAN}:8090"})
+                response = conn.getresponse()
+                return response.status, response.read()
+            finally:
+                conn.close()
+
+        def restore(data, key):
+            boundary = secrets.token_hex(18)
+            form = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.bloombackup"\r\n'
+                    'Content-Type: application/octet-stream\r\n\r\n').encode() + data
+            form += (f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="password"\r\n\r\n'
+                     f'{key}\r\n--{boundary}--\r\n').encode()
+            return post("restore", form, f"multipart/form-data; boundary={boundary}")[0]
+
+        key = secrets.token_urlsafe(24)
+        status, backup = post("backup", json.dumps({"password": key}).encode(), "application/json")
+        assert status == 200 and backup, status
+        before = self.api("settings")["theme"]
+        changed = "light" if before == "dark" else "dark"
+        self.api("settings", {"theme": changed}, "PUT")
+        self.api(f"subscriptions/{sub}", {"name": "Temporary"}, "PATCH")
+        for content, password in [(backup, key + "x"), (backup[:len(backup)//2], key)]:
+            status = restore(content, password)
+            assert 400 <= status < 500, status
+            assert self.api("settings")["theme"] == changed
+            assert self.api("state")["subscriptions"][0]["name"] == "Temporary"
+        self.api(f"subscriptions/{sub}", None, "DELETE")
+        assert not self.api("state")["subscriptions"]
+        status = restore(backup, key)
+        assert status == 200, status
+        assert self.api("settings")["theme"] == before
+        # The daemon caches subscription aliases. Verify the persisted name
+        # along with the panel password and server alias after the next reboot.
+        print("Backup restored theme, invalid password and truncated copy rejected")
+
     def login(self, version, password):
         self.cookie = ""
         for _ in range(70):
@@ -145,7 +226,7 @@ class Router:
         print(f"Login, version, health and autostart OK for Bloom {version}")
 
     def install(self, folder, version, *, upgrading=False):
-        package = f"bloom-x86_64-fork-{version}.tar.gz"
+        package = f"bloom-{fixtures.ARCH}-fork-{version}.tar.gz"
         manifest = (folder / "SHA256SUMS").read_text("ascii")
         for name in ["install.sh", "SHA256SUMS", package]:
             data = (folder / name).read_bytes()
@@ -183,10 +264,9 @@ def exercise(router, current):
     shell = router.shell
     router.boot()
     router.configure()
-    router.install(fixtures.ROOT / "previous", fixtures.PREVIOUS)
+    router.install(fixtures.BASELINE, fixtures.PREVIOUS)
     router.login(fixtures.PREVIOUS, "")
-    # Store DNS and connection preferences before upgrading. An active settings
-    # reload must not overlap a manual VPN connection in the following test.
+    # Store DNS and connection preferences for the upgrade and restore checks.
     prefs = {"autoUpdate": False, "language": "en", "theme": "dark", "autoConnect": False,
              "killSwitch": True}
     dns = {"remote": traffic.PROVIDER, "interceptLan": True, "fallbacks": [], "parallel": False}
@@ -215,6 +295,11 @@ def exercise(router, current):
         print("Password, subscription, server name, language, theme and preferences preserved")
 
     verify()
+    router.check_backup(sub)
+    router.stop_service()
+    shell("/etc/init.d/bloom start")
+    verify()
+    print("Deleted subscription and aliases restored after service restart")
     router.send("sync; reboot")
     router.boot()
     verify()
@@ -227,10 +312,11 @@ def exercise(router, current):
         matched = False
         for _ in range(30):
             state = api("state")["connection"]["status"]
-            rules = shell("ip rule show; nft list tables; "
+            rules = shell("ip rule show; ip -4 route show table 177; nft list tables; "
                           "nft list chain inet bloom prerouting 2>/dev/null || true")
             if target == "on":
-                ready = "fwmark 0xb1" in rules and "tproxy ip to" in rules
+                ready = ("fwmark 0xb1" in rules and "tproxy ip to" in rules and
+                         re.search(r"local (default|0\.0\.0\.0/0) dev lo", rules))
             else:
                 ready = "fwmark 0xb1" not in rules and "table inet bloom" not in rules
             if state == target and ready:
@@ -252,16 +338,45 @@ def exercise(router, current):
             raise
 
     wait_for_route("off")
-    api("connect", {"force": True})
+    add = "-4 route add local 0.0.0.0/0 dev lo table 177"
+    private_ip = "/usr/share/bloom/route-bin/ip"
+    shell(f"ip {add}")
+    # Identical local route without the fwmark must remain a failure.
+    assert "File exists" in shell(f"{private_ip} {add}", fail=True)
+    shell("ip -4 route flush table 177")
+
+    updated = {**dns, "remote": traffic.SECOND_DNS}
+    router.overlap_dns_and_connect(updated)
     wait_for_route("on")
     check_route("vpn")
+    shell("tr '\\0' '\\n' </proc/$(pidof bloom | cut -d' ' -f1)/environ | "
+          "grep -q '^PATH=/usr/share/bloom/route-bin:'")
+    assert "File exists" in shell(f"ip {add}", fail=True)
+    shell(f"{private_ip} {add}")
+    check_route("vpn")
+    print("Immediate connection and duplicate route handling OK")
+
+    # While an active tunnel reloads, a brief interruption is acceptable.
+    # A single WAN request outside the tunnel fails this test, even if it recovers.
+    for resolver in (dns, updated, dns):
+        api("settings", {"dns": resolver}, "PUT")
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            result = traffic.probe(timeout=1)
+            assert result in ("vpn", "blocked"), ("DNS change bypassed VPN", result)
+            time.sleep(.15)
+        wait_for_route("on")
+        check_route("vpn")
+    print("Changed LAN upstream DNS three times without direct HTTP")
     api("disconnect", {})
     wait_for_route("off")
     check_route("direct")
+    # The second attempt starts as soon as the settings response arrives.
+    assert api("settings", {"dns": updated}, "PUT")["dns"]["remote"] == traffic.SECOND_DNS
     api("connect", {"force": True})
     wait_for_route("on")
     check_route("vpn")
-    shell("/etc/init.d/bloom stop; sleep 2")
+    router.stop_service()
     check_route("blocked")
     print("Kill Switch distinguishes manual disconnect and service stop")
 
@@ -287,7 +402,7 @@ def exercise(router, current):
     wait_for_route("off")
     router.stage("install.sh", (fixtures.ROOT.parent / "release" / "install.sh").read_bytes())
     shell("sh /tmp/install.sh --uninstall -y")
-    shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && "
+    shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && test ! -e /usr/share/bloom/route-bin && "
           "test -f /etc/bloom/settings.json && test -f /etc/bloom/panel-password")
     assert "table inet bloom" not in shell("nft list tables")
     traffic.route("direct")

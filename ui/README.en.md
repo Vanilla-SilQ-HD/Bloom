@@ -26,7 +26,9 @@ python -m venv .venv
 
 The script downloads the six upstream archives listed in `work/sources.json` and verifies their SHA-256 hashes. To build offline, install the dependency first and save each original archive as `work/bloom-<architecture>.tar.gz`. The builder rejects unexpected hashes and overwrites previous build results.
 
-The patch applies 554 edits from the [translation plan](work/plan.json), including 12 clarifications in 0.2.1. It replaces three embedded gzip resources at their original lengths. The [fork builder](work/fork.py) sets the update repository and the fork version, including the version literals inlined by the compiler. The builder checks the original bytes at each site and verifies that reversing all replacements restores the original uncompressed tar byte for byte. The offsets and patterns are specific to the six pinned v0.1.1 archives.
+The patch applies 554 edits from the [translation plan](work/plan.json) and replaces three embedded gzip resources at their original lengths. The [fork builder](work/fork.py) sets the update repository and the fork version, including literals inlined by the compiler. It verifies that reversing these changes restores the upstream archive byte for byte before adding the OpenWrt files.
+
+In 0.2.2 the OpenWrt init script adds [two commands](openwrt) to the daemon's private `PATH`. They serialize nftables operations and check for a duplicate route in table 177. The builder checks their contents separately and verifies that other files are unchanged. Entware uses its own startup script without these changes.
 
 Find the packages in `outputs` and compare their hashes with `reference-sha256.txt`. Compression library versions can affect archive hashes.
 
@@ -43,28 +45,30 @@ The tests launch Bloom with temporary settings and a random password in a loopba
 
 ### Installation and routing on OpenWrt
 
-After packaging, open `ui` on x86-64 Ubuntu with Python 3.12 or later. You need `bubblewrap`, `qemu-system-x86`, `seabios`, `iproute2`, access to `/dev/net/tun` and support for user and network namespaces. The first command downloads the previous release, OpenWrt image and four kernel modules and verifies their SHA-256 hashes.
+After packaging, open `ui` on x86-64 Ubuntu with Python 3.12 or later. You need `bubblewrap`, `qemu-system-x86`, `qemu-system-arm`, `seabios`, `iproute2`, access to `/dev/net/tun` and support for user and network namespaces. The first two commands download the previous release, OpenWrt images and kernel modules and verify their SHA-256 hashes.
 
 ```sh
 python3 tests/fixtures.py --router
+BLOOM_TEST_ARCH=aarch64 python3 tests/fixtures.py --router
 sh tests/installer.sh
 sh tests/updater.sh
 sh tests/updater.sh rollback
 sh tests/updater.sh auto
 sh tests/router.sh
+BLOOM_TEST_ARCH=aarch64 sh tests/router.sh
 ```
 
-Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test simulates a failed startup and checks that the previous executable is restored. The `auto` test checks overnight installation without an active session. Use the shell wrappers to run these tests.
+Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
 
-The router test boots OpenWrt 24.10.2 in QEMU with separate virtual LAN and WAN networks and runs procd and nftables inside the guest. It checks rejection of a damaged archive, upgrade with password and settings retention, reboot, DNS, the “VPN only for selected lists and custom rules” profile, manual VPN disconnect, service stop and uninstall. A local VLESS server answers test requests. The virtual router has no internet access.
+The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.1, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
 
-To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests/fixtures.py](tests/fixtures.py). Use verified hashes for the x86-64 archive, installer and manifest of an existing release.
+To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests/fixtures.py](tests/fixtures.py). Use verified hashes for the x86-64 and ARM64 archives, installer and manifest of an existing release.
 
 ## Versioning and publication
 
-1. Set [VERSION](../VERSION) without a prefix, for example `0.2.1`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
+1. Set [VERSION](../VERSION) without a prefix, for example `0.2.2`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
 2. Inspect `outputs/release/`. The `work/release.py` script copies six verified archives under versioned fork names without changing their bytes, then adds `install.sh` and `SHA256SUMS`. The manifest contains seven entries. No digital signature is provided.
-3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.1`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
+3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.2`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
 
 The built-in updater compares versions using `vX.Y.Z` tags. The installer also recognizes the legacy `bloom-v0.1.0` tag. Run the new `install.sh` once to migrate from that release to fork updates.
 
