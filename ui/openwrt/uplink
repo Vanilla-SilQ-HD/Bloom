@@ -1,0 +1,145 @@
+#!/bin/sh
+# Called from the OpenWrt service and the debounced 90-bloom hook.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+state=/var/run/bloom-wan4
+
+wan4() {
+	devices=$(ip -4 route show default | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}')
+	[ -n "$devices" ] || return
+	ip -o -4 addr show scope global | awk -v devices="$devices" '
+		BEGIN {n=split(devices,d); for (i=1;i<=n;i++) wan[d[i]]=1}
+		{sub(/@.*/,"",$2)}
+		$2 in wan && $3=="inet" {split($4,addr,"/"); print addr[1]}' | sort -u
+}
+
+save() {
+	printf '%s\n' "$1" > "$state.$$" && mv -f "$state.$$" "$state"
+}
+
+if [ "$1" = start ]; then
+	save "$(wan4)"
+	exit $?
+fi
+
+# USR1 is sufficient in most cases. Keep the last usable address through ifdown.
+[ "$1" = change ] || exit 1
+# The original hotplug worker outlives its 15 s stale-lock threshold on a
+# slow router. Tell the next event when that worker is still processing.
+echo "$$" > "$state.pid" || exit 1
+trap 'rm -f "$state.pid"' EXIT
+/etc/init.d/bloom reload || exit 1
+old=$(cat "$state" 2>/dev/null)
+now=$(wan4)
+[ -n "$now" ] && [ "$now" != "$old" ] || exit 0
+[ -n "$old" ] || { save "$now"; exit 0; }
+
+# Only a still-open Bloom transport bound to a vanished WAN address can
+# trigger the heavier recovery. Never interrupt another application's TCP.
+stale() {
+	assigned=$(ip -o -4 addr show | awk '{split($4,a,"/"); print a[1]}')
+	[ -n "$assigned" ] || return 1
+	netstat -ntp 2>/dev/null | awk -v was="$old" -v now="$assigned" '
+		BEGIN {
+			n=split(was,ips); for(i=1;i<=n;i++) old[ips[i]]=1
+			n=split(now,ips); for(i=1;i<=n;i++) delete old[ips[i]]
+		}
+		$6=="ESTABLISHED" && $7~/^[0-9]+\/bloom$/ {
+			sub(/^::ffff:/,"",$4); sub(/:[0-9]+$/,"",$4)
+			if($4 in old) {split($7,a,"/"); print a[1]; exit}
+		}'
+}
+
+selection() {
+	jsonfilter -i /etc/bloom/selection.json -e '@.wantOn' 2>/dev/null
+}
+
+active() {
+	nft list chain inet bloom prerouting 2>/dev/null | grep -q 'tproxy ip to 127\.0\.0\.1:12345' &&
+		ip -4 rule show | grep -Eq 'fwmark 0xb1(/0xffffffff)? lookup 177' &&
+		ip -4 route show table 177 | grep -Eq '^local (default|0\.0\.0\.0/0) dev lo'
+}
+
+# USR1 can temporarily remove the policy route. Require two matching
+# observations after it settles instead of acting on the first snapshot.
+pid=
+previous=
+n=0
+while [ "$n" -lt 8 ]; do
+	n=$((n+1))
+	sleep 1
+	[ "$(wan4)" = "$now" ] || exit 0
+	[ "$(selection)" = true ] || { save "$now"; exit 0; }
+	match=$(stale)
+	if [ -n "$match" ] && active; then
+		if [ "$match" = "$previous" ]; then
+			pid=$match
+			break
+		fi
+		previous=$match
+	else
+		previous=
+	fi
+done
+[ "$(cat "$state" 2>/dev/null)" = "$old" ] || exit 0
+[ -n "$pid" ] || { save "$now"; exit 0; }
+
+# "bloom on" restores the selection even with boot auto-connect disabled.
+# It restarts the daemon. Guard forwarding and dnsmasq independently of
+# the user's Kill Switch until the new interception is in place.
+dns=
+if [ "$(jsonfilter -i /etc/bloom/settings.json -e '@.dns.interceptLan' 2>/dev/null)" = true ]; then
+	uid=$(awk -F: '$1=="dnsmasq" && $3~/^[1-9][0-9]*$/ {print $3; exit}' /etc/passwd)
+	[ -n "$uid" ] || exit 0
+	dns="oifname != \"lo\" meta skuid $uid meta l4proto @guard th dport 53 reject"
+fi
+table=bloom_recovery_$$
+if ! nft -f - <<EOF
+create table inet $table
+table inet $table {
+	set guard { type inet_proto; flags timeout; timeout 180s; elements = { tcp, udp } }
+	chain forward {
+		type filter hook forward priority -5; policy accept;
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } return
+		ip6 daddr { ::1, fc00::/7, fe80::/10, ff00::/8 } return
+		meta l4proto @guard reject
+	}
+	chain output {
+		type filter hook output priority -5; policy accept;
+		$dns
+	}
+}
+EOF
+then
+	logger -t bloom 'WAN recovery skipped: temporary firewall unavailable'
+	exit 0
+fi
+clear_guard() {
+	nft delete table inet "$table"
+}
+
+# Keep the old address until start_service sees the final address. When the
+# lease changes again in this window the next pass still sees the stale peer.
+if [ "$(stale)" != "$pid" ] || [ "$(wan4)" != "$now" ] || ! active || [ "$(selection)" != true ]; then
+	clear_guard
+	exit 0
+fi
+logger -t bloom 'WAN address changed: recovering stale VPN transports'
+bloom on >/dev/null 2>&1 || logger -t bloom 'WAN recovery command failed'
+n=0
+while [ "$n" -lt 120 ]; do
+	sleep 1
+	n=$((n+1))
+	if [ "$(selection)" = false ] || {
+		! kill -0 "$pid" 2>/dev/null && active &&
+		netstat -lunp 2>/dev/null | grep -Eq '127\.0\.0\.1:12345 .* [0-9]+/bloom *$' &&
+		netstat -lntp 2>/dev/null | grep -Eq '127\.0\.0\.1:12345 .* [0-9]+/bloom *$'
+	}; then
+		clear_guard
+		exit 0
+	fi
+done
+logger -t bloom 'WAN recovery timed out'
+sleep 60
+clear_guard

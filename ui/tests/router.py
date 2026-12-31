@@ -65,11 +65,14 @@ class Router:
         self.proc.stdin.write((command + "\n").encode())
         self.proc.stdin.flush()
 
-    def shell(self, command, timeout=100, fail=False):
+    def begin_shell(self, command):
         token = secrets.token_hex(5)
         self.send(f"printf 'BEGIN%s\\n' {token}; ( {command} ); printf 'END%s=%d\\n' {token} \"$?\"")
         self.wait(rb"BEGIN" + token.encode() + rb"\r*\n", 30)
-        body, result = self.wait(rb"END" + token.encode() + rb"=(\d+)\r*\n", timeout)
+        return rb"END" + token.encode() + rb"=(\d+)\r*\n"
+
+    def shell(self, command, timeout=100, fail=False):
+        body, result = self.wait(self.begin_shell(command), timeout)
         if bool(int(result[1])) != fail:
             raise RuntimeError(f"Unexpected shell result {result[1]}: {body[-850:]}")
         return body
@@ -284,7 +287,7 @@ exec /usr/sbin/nft "$@"
         self.shell("bloom health && /etc/init.d/bloom enabled")
         print(f"Login, version, health and autostart OK for Bloom {version}")
 
-    def install(self, folder, version, *, upgrading=False):
+    def stage_installer(self, folder, version, *, upgrading=False):
         package = f"bloom-{fixtures.ARCH}-fork-{version}.tar.gz"
         manifest = (folder / "SHA256SUMS").read_text("ascii")
         for name in ["install.sh", "SHA256SUMS", package]:
@@ -306,7 +309,10 @@ exec /usr/sbin/nft "$@"
             assert self.api("session")["version"] == fixtures.PREVIOUS
         else:
             self.shell("test ! -e /usr/bin/bloom")
-        self.shell(run + " -y", 300)
+        return run + " -y"
+
+    def install(self, folder, version, *, upgrading=False):
+        self.shell(self.stage_installer(folder, version, upgrading=upgrading), 300)
 
     def close(self):
         if self.proc.poll() is None:
@@ -346,8 +352,8 @@ def exercise(router, current):
     router.stage("panel-input", ((password + "\n") * 2).encode())
     shell("bloom passwd < /tmp/panel-input && rm /tmp/panel-input")
 
-    def verify():
-        router.login(current, password)
+    def verify(version=current):
+        router.login(version, password)
         settings = api("settings")
         assert all(settings[k] == v for k, v in prefs.items())
         assert settings["dns"]["remote"] == traffic.REMOTE_DNS, settings["dns"]["remote"]
@@ -357,7 +363,38 @@ def exercise(router, current):
         print("Password, subscription, server name, language, theme and preferences preserved")
 
     with probes.protected("Upgrade with active VPN"):
-        router.install(fixtures.ROOT.parent / "release", current, upgrading=True)
+        run = router.stage_installer(fixtures.ROOT.parent / "release", current, upgrading=True)
+        # A broken archive fails before installation. Independently exercise
+        # the post-install health check and restoration of the previous release.
+        files = ("sha256sum /usr/bin/bloom /etc/init.d/bloom /etc/hotplug.d/iface/90-bloom "
+                 "/usr/share/bloom/route-bin/*")
+        previous = shell(files)
+        shell('bloom health --wait 120 --vpn && test -n "$(find /tmp/bloom-healthy -mmin -5)" '
+              '&& /etc/init.d/bloom running', 180)
+        traffic.refused.clear()
+        # A VPN outage before the installer snapshots the previous health
+        # would test upgrading an already offline router, not rollback.
+        completed = router.begin_shell(run)
+        router.wait("Установка…".encode(), 180)
+        print("Simulating a VPN outage after the installer checked the previous version")
+        traffic.unavailable.set()
+        try:
+            failed, result = router.wait(completed, 450)
+            assert int(result[1]) != 0, "Installer accepted a failed VPN health check"
+            assert "Проверяю интернет через VPN" in failed
+            assert "восстановлены прежние файлы и настройки Bloom" in failed
+            assert traffic.refused.is_set()
+            assert shell(files) == previous
+            shell("test -x /usr/share/bloom/route-bin/uplink || test ! -f /var/run/bloom-wan4")
+            verify(fixtures.PREVIOUS)
+            probes.check("blocked", probes.WATCH)
+        finally:
+            traffic.unavailable.clear()
+        probes.wait_dns(traffic.REMOTE_DNS)
+        probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
+        assert "bloom_upgrade_" not in shell("nft list tables")
+        print("Failed VPN health check rolled back scripts, binary, credentials and settings")
+        shell(run, 300)
         verify()
         probes.wait_dns(traffic.REMOTE_DNS)
         probes.check("vpn", probes.WATCH, traffic.REMOTE_DNS)
@@ -510,6 +547,7 @@ def exercise(router, current):
     router.stage("install.sh", (fixtures.ROOT.parent / "release" / "install.sh").read_bytes())
     shell("sh /tmp/install.sh --uninstall -y")
     shell("test ! -e /usr/bin/bloom && test ! -e /etc/init.d/bloom && test ! -L /etc/rc.d/S18bloom && "
+          "test ! -e /var/run/bloom-wan4 && test ! -e /var/run/bloom-wan4.pid && "
           "test ! -e /usr/share/bloom/route-bin && "
           "test -f /etc/bloom/settings.json && test -f /etc/bloom/panel-password")
     assert "table inet bloom" not in shell("nft list tables")
@@ -521,7 +559,7 @@ def main(startup=False, stress=0, outage=0):
     fixtures.stage(router=True, offline=True)
     version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d\.\d\.\d", version) and version > fixtures.PREVIOUS
-    taps = traffic.setup(diagnostics=startup or bool(stress), second_tunnel=bool(stress))
+    taps = traffic.setup(diagnostics=True, second_tunnel=bool(stress), tls=startup)
     with tempfile.TemporaryDirectory(prefix="bloom-openwrt-") as temp:
         disk = Path(temp) / "router.img"
         # OpenWrt appends its own metadata after the single gzip stream.
@@ -560,6 +598,6 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if args.stress is None and args.outage:
         cli.error("--outage requires --stress")
-    if args.stress is not None and not 0 < args.outage < args.stress <= 14400:
-        cli.error("specify 0 < --outage < --stress <= 14400 seconds")
+    if args.stress is not None and not 0 < args.outage < args.stress <= 28800:
+        cli.error("specify 0 < --outage < --stress <= 28800 seconds")
     main(args.startup, args.stress or 0, args.outage)

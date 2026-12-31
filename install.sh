@@ -301,7 +301,11 @@ if [ "$UNINSTALL" = 1 ]; then
 		confirm "$q" || { say "Отменено."; exit 0; }
 		if [ -f "$SHARE/uninstall.sh" ]; then
 			if [ "$PURGE" = 1 ]; then sh "$SHARE/uninstall.sh" --purge; else sh "$SHARE/uninstall.sh"; fi
-			exit $?
+			status=$?
+			if [ "$status" = 0 ] && [ "$PLATFORM" = openwrt ]; then
+				rm -f /var/run/bloom-wan4 /var/run/bloom-wan4.pid
+			fi
+			exit "$status"
 		fi
 		# Скрипта удаления нет (повреждённая установка) — через менеджер пакетов и вручную.
 		net_restore
@@ -316,6 +320,7 @@ if [ "$UNINSTALL" = 1 ]; then
 				/etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom /lib/upgrade/keep.d/bloom \
 				/usr/share/luci/menu.d/luci-app-bloom.json /usr/share/rpcd/acl.d/luci-app-bloom.json
 			rm -rf /usr/share/bloom /www/luci-static/resources/view/bloom /tmp/bloom
+			rm -f /var/run/bloom-wan4 /var/run/bloom-wan4.pid
 		fi
 		[ "$PURGE" = 1 ] && rm -rf "$DATA" "$DATA"-backup-*
 		say "Bloom удалён."
@@ -920,6 +925,7 @@ snapshot() {
 	else
 		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
 			/etc/rc.d/S18bloom "$SHARE/route-bin/boot-guard" "$SHARE/route-bin/bootstrap" \
+			"$SHARE/route-bin/uplink" \
 			/lib/upgrade/keep.d/bloom "$SHARE/route-bin/ip" "$SHARE/route-bin/nft" /usr/share/luci/menu.d/luci-app-bloom.json \
 			/usr/share/rpcd/acl.d/luci-app-bloom.json /www/luci-static/resources/view/bloom/open.js
 	fi
@@ -1005,6 +1011,7 @@ restore_snapshot() {
 	rm -f "$BIN" "$BIN.new" || return 1
 	tar -xf "$SNAP/files.tar" -C / || return 1
 	if [ "$PLATFORM" = openwrt ]; then
+		[ -x "$SHARE/route-bin/uplink" ] || rm -f /var/run/bloom-wan4 /var/run/bloom-wan4.pid
 		rmdir "$SHARE/route-bin" 2>/dev/null || true
 		if [ -x "$INIT" ]; then
 			if [ "$WAS_ENABLED" = 1 ]; then "$INIT" enable; else "$INIT" disable; fi

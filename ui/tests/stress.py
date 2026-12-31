@@ -1,11 +1,13 @@
 """Sustained switching and WAN recovery in the disposable OpenWrt VM."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import secrets
 import time
 import threading
 
 import fixtures
 import probes
+import recovery
 import traffic
 
 
@@ -53,6 +55,10 @@ def exercise_stress(router, version, duration, outage):
     router.configure()
     router.install(fixtures.ROOT.parent / "release", version)
     router.login(version, "")
+    password = secrets.token_urlsafe(24)
+    router.stage("panel-input", ((password + "\n") * 2).encode())
+    shell("bloom passwd < /tmp/panel-input && rm /tmp/panel-input")
+    router.login(version, password)
     probes.ipv6(router)
     probes.check("direct")
 
@@ -70,8 +76,9 @@ def exercise_stress(router, version, duration, outage):
         assert server["supported"]
         servers.append({"subscriptionId": sub, "serverKey": server["key"]})
 
-    def wait_on(peer):
-        # A new resolver can already answer during the asynchronous reconnect.
+    def wait_on(peer, previous_since=None):
+        # A new resolver can answer while the previous session is still on.
+        # Require the replacement session before testing dnsmasq's final state.
         deadline = time.monotonic() + 60
         previous = None
         while time.monotonic() < deadline:
@@ -79,16 +86,16 @@ def exercise_stress(router, version, duration, outage):
             status = connection["status"]
             assert status != "error", "VPN connection failed"
             sample = (status, connection.get("subscriptionId"), connection.get("since"))
-            if status == "on" and sample == previous:
+            if status == "on" and sample == previous and connection.get("since") != previous_since:
                 assert connection["subscriptionId"] == servers[peer]["subscriptionId"]
                 return
             previous = sample
             time.sleep(.5)
         raise TimeoutError(("VPN did not settle", status))
 
-    def connected(peer, resolver):
+    def connected(peer, resolver, previous_since=None):
+        wait_on(peer, previous_since)
         probes.wait_dns(resolver)
-        wait_on(peer)
         actual = traffic.probe(peer=True)
         assert actual == hosts[peer], ("Unexpected VLESS endpoint", peer, actual)
         probes.check("vpn", (*probes.WATCH, "external_tcp", "udp443", "router6"), resolver)
@@ -123,8 +130,9 @@ def exercise_stress(router, version, duration, outage):
             api("select", servers[peer])
             connected(peer, previous)
             check()
+            since = api("state")["connection"]["since"]
             assert api("settings", {"dns": dns(resolver)}, "PUT")["dns"]["remote"] == resolver
-            connected(peer, resolver)
+            connected(peer, resolver, since)
             check()
             apply(peer, True)
             check()
@@ -135,31 +143,57 @@ def exercise_stress(router, version, duration, outage):
             print("Cycle", cycles, "verified at", elapsed(), "seconds")
             if not restored and elapsed() >= (duration - outage) / 2:
                 print("Disconnecting WAN", elapsed())
-                shell("ifdown wan && sleep 3 && ! ip route show | grep -q '^default via'")
-                lost = time.monotonic()
-                while True:
-                    probes.check("blocked", probes.WATCH)
-                    check()
-                    assert api("session")["authenticated"]
-                    remaining = outage - (time.monotonic() - lost)
-                    if remaining <= 0:
-                        break
-                    time.sleep(min(30, remaining))
-                assert not shell("ip route show | grep '^default via' || true")
-                print("Restoring WAN after", int(time.monotonic() - lost), "seconds")
-                recovery = time.monotonic()
-                shell("uci set network.wan.ipaddr=10.77.0.4 && uci commit network && "
-                      "/etc/init.d/network reload && ifup wan")
-                shell("for i in $(seq 1 40); do ip route get 10.77.0.1 | grep -q 'src 10.77.0.4' && exit 0; "
-                      "sleep 1; done; exit 1")
-                probes.ipv6(router)
+                started = recovery.outage(router, outage, resolver, check)
+                # Recovery must work with a password and a closed dashboard.
+                # Reauthenticate only after the client sockets work again.
+                router.login(version, password)
                 connected(peer, resolver)
+                assert api("state")["connection"]["serverKey"] == servers[peer]["serverKey"]
+                settings = api("settings")
+                assert settings["killSwitch"] and settings["autoConnect"] and settings["dns"] == dns(resolver)
                 probes.check("blocked", ("http6", "udp6", "external6"))
-                print("WAN recovery verified after", round(time.monotonic() - recovery, 1), "seconds")
+                print("WAN recovery verified after", round(time.monotonic() - started, 1), "seconds")
+                since = api("state")["connection"]["since"]
+                shell("ACTION=ifupdate INTERFACE=wan sh /etc/hotplug.d/iface/90-bloom")
+                time.sleep(6)
+                assert api("state")["connection"]["since"] == since, "Lease renewal restarted VPN"
                 restored = True
             elif restored and elapsed() >= duration:
                 break
+        # A manually started VPN must recover even without boot auto-connect.
+        # Keep watching the LAN during the gap where Kill Switch cannot help.
+        print("Repeating WAN recovery with Kill Switch and boot auto-connect off")
+        settings = api("settings", {"killSwitch": False, "autoConnect": False}, "PUT")
+        assert not settings["killSwitch"] and not settings["autoConnect"]
+        time.sleep(4)
+        connected(peer, resolver)
+        started = recovery.outage(router, 8, resolver, check, address="10.77.0.2", transient=True)
+        router.login(version, password)
+        connected(peer, resolver)
+        assert api("state")["connection"]["serverKey"] == servers[peer]["serverKey"]
+        settings = api("settings")
+        assert not settings["killSwitch"] and not settings["autoConnect"]
+        assert settings["dns"] == dns(resolver)
+        print("Manual VPN recovery verified after", round(time.monotonic() - started, 1), "seconds")
     # Repeat the direct controls outside the protected window. An IPv6 path
     # lost during the WAN reload could otherwise look like a successful block.
     probes.disconnect_with_udp(router)
+    # Explicit off during an outage wins even when boot auto-connect is enabled.
+    api("settings", {"killSwitch": True, "autoConnect": True}, "PUT")
+    time.sleep(2)
+    api("connect", {"force": True})
+    connected(peer, resolver)
+    shell("ifdown wan && sleep 3 && ! ip route show | grep -q '^default via'")
+    probes.check("blocked", probes.WATCH)
+    api("disconnect", {})
+    assert api("state")["connection"]["status"] == "off"
+    recovery.change_address(router, "10.77.0.4")
+    time.sleep(6)
+    assert api("state")["connection"]["status"] == "off"
+    assert "table inet bloom" not in shell("nft list tables")
+    shell("grep -Fxq '10.77.0.4' /var/run/bloom-wan4")
+    # A new default route does not mean dnsmasq has rebound its LAN socket.
+    traffic.dns()
+    probes.check("direct")
+    print("Manual disconnect during an outage preserved after WAN returned")
     print("Stress complete", cycles, "server changes,", cycles, "DNS changes,", 2 * cycles, "rule changes")

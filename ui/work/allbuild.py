@@ -32,9 +32,10 @@ for name in ['app.js','index.html','i18n/en.json']:
 (work/'before/ui/app.js').write_bytes(ref.original['app.js'][2])
 
 def openwrt_service(archive):
-    # Preserve the payload and all existing tar offsets except the init script.
+    # Keep both script replacements within their original tar blocks.
     # Entware uses S99bloom and never installs the OpenWrt helpers.
-    helpers = {name: Path("openwrt", name).read_bytes() for name in ("ip", "nft", "boot-guard", "bootstrap")}
+    helpers = {name: Path("openwrt", name).read_bytes()
+               for name in ("ip", "nft", "boot-guard", "bootstrap", "uplink")}
     for name, body in helpers.items():
         check(body.startswith(b"#!/bin/sh\n") and b"\r" not in body, "OpenWrt " + name)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:
@@ -42,29 +43,49 @@ def openwrt_service(archive):
         script = tf.extractfile(init).read()
         before = b"\tprocd_open_instance\n"
         check(script.count(before) == 1, "unexpected procd setup")
-        script = script.replace(before, b'\t"$B_BIN/bootstrap" start || :\n' + before +
-                                b'\tprocd_set_param env PATH="$B_BIN:/usr/sbin:/usr/bin:/sbin:/bin"\n')
+        script = script.replace(before, b'\t"$BIN/uplink" start\n\t"$BIN/bootstrap" start || :\n' + before +
+                                b'\tprocd_set_param env PATH="$BIN:/usr/sbin:/usr/bin:/sbin:/bin"\n')
         # rc.common's disable and Bloom's uninstall both remove S??bloom.
         # Recreate the early link on every enable, including a manual re-enable.
         start = b"start_service() {"
         park = b'\t"$PROG" park'
         check(script.count(start) == script.count(park) == 1, "unexpected init script")
-        script = script.replace(start, b'B_BIN=/usr/share/bloom/route-bin\n'
+        script = script.replace(start, b'BIN=/usr/share/bloom/route-bin\n'
                                 b'if [ "$action" = enable ]; then\n'
-                                b'\tln -sf "$B_BIN/boot-guard" "$IPKG_INSTROOT/etc/rc.d/S18bloom" || exit 1\n'
+                                b'\tln -sf "$BIN/boot-guard" "$IPKG_INSTROOT/etc/rc.d/S18bloom" || exit 1\n'
                                 b'fi\n\n' + start)
-        script = script.replace(park, b'\t"$B_BIN/bootstrap" stop\n\tPATH="$B_BIN:$PATH" "$PROG" park')
+        script = script.replace(park, b'\t"$BIN/bootstrap" stop\n\tPATH="$BIN:$PATH" "$PROG" park')
+        hook = tf.getmember("etc/hotplug.d/iface/90-bloom")
+        original = tf.extractfile(hook).read()
+        reload = b'/etc/init.d/bloom reload'
+        check(sha(original) == 'f0718659fa847212f2cdf1757727a15b21d75e8c16db31b2b2a30d2f47d4c172'
+              and original.count(reload) == 1, "unexpected hotplug hook")
+        event = original.replace(reload, b'/usr/share/bloom/route-bin/uplink change')
+        # A recovery can take longer than the stock 15-second lock timeout.
+        since = b'since=$(cat "$lock/ts"'
+        check(event.count(since) == 1, "unexpected hotplug lock")
+        event = event.replace(since, b'pid=$(cat /var/run/bloom-wan4.pid 2>/dev/null)\n'
+                              b'\t\t[ -n "$pid" ] && tr "\\000" " " <"/proc/$pid/cmdline" 2>/dev/null | '
+                              b'grep -qF /route-bin/uplink && exit 0\n\t\t' + since)
+        # A WAN change while disconnected should only refresh the baseline.
+        idle = b'/etc/bloom/selection.json && exit 0'
+        check(event.count(idle) == 1, "unexpected VPN-off check")
+        event = event.replace(idle, b'/etc/bloom/selection.json && '
+                              b'{ /usr/share/bloom/route-bin/uplink start; exit 0; }')
+        changes = [(hook, event), (init, script)]
         end = tf.offset
         check(not any(archive[end:]), "unexpected tar trailer")
-        check(init.offset_data == init.offset + 512 and
-              (init.size + 511) // 512 == (len(script) + 511) // 512, "init block size")
         names = tf.getnames()
         check(not any(n.startswith("usr/share/bloom/route-bin") for n in names), "unexpected helper")
-    init.size = len(script)
     packaged = io.BytesIO(archive)
-    packaged.seek(init.offset)
-    packaged.write(init.tobuf(tarfile.USTAR_FORMAT))
-    packaged.write(script.ljust((init.size + 511) // 512 * 512, b"\0"))
+    for member, body in changes:
+        blocks = (member.size + 511) // 512
+        check(member.offset_data == member.offset + 512 and
+              blocks == (len(body) + 511) // 512, member.name + " block size")
+        member.size = len(body)
+        packaged.seek(member.offset)
+        packaged.write(member.tobuf(tarfile.USTAR_FORMAT))
+        packaged.write(body.ljust(blocks * 512, b"\0"))
     packaged.seek(0)
     directory = "usr/share/bloom/route-bin"
     with tarfile.open(fileobj=packaged, mode="a:", format=tarfile.USTAR_FORMAT) as tf:
@@ -77,12 +98,14 @@ def openwrt_service(archive):
     packed = packaged.getvalue()
     with tarfile.open(fileobj=io.BytesIO(packed), mode="r:") as tf:
         check(tf.getnames() == names + [name for name, _, _ in entries], "package entries")
-        check(tf.extractfile(init.name).read() == script, "init script")
+        cursor = 0
+        for member, body in changes:
+            check(tf.extractfile(member.name).read() == body, member.name)
+            check(packed[cursor:member.offset] == archive[cursor:member.offset], "unexpected tar change")
+            cursor = member.offset_data + (member.size + 511) // 512 * 512
+        check(packed[cursor:end] == archive[cursor:end], "unexpected change outside OpenWrt scripts")
         for key, data in helpers.items():
             check(tf.extractfile(directory + "/" + key).read() == data, key)
-    stop = init.offset_data + (init.size + 511) // 512 * 512
-    check(packed[:init.offset] == archive[:init.offset] and packed[stop:end] == archive[stop:end],
-          "unexpected change outside OpenWrt service")
     return packed
 
 def build(arch):

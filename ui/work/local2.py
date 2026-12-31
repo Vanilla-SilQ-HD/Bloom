@@ -1,5 +1,6 @@
 from ui2base import *
 import re
+import subprocess
 from collections import defaultdict, Counter
 import zopfli.gzip
 w=Path('work')
@@ -110,7 +111,7 @@ return {...l,title:names[l.id]||l.title,desc:desc||l.desc};
 js=swap(js,'function profileRow(p,r){',extra+'function profileRow(p,r){')
 js=swap(js,'live.name)','displayProfile(live))',2)
 js=swap(js,'esc(p.name) }$'+'{live?', 'esc(displayProfile(p)) }$'+'{live?')
-js=swap(js,"const checks=(d.checks||[]).map((c)=>c.warn","const checks=(d.checks||[]).map(c=>displayCheck(c,d.checks)).map((c)=>c.warn")
+js=swap(js,"const checks=(d.checks||[]).map((c)=>c.warn","const checks=(d.checks||[]).map(c=>vpnHealth.check(displayCheck(c,d.checks))).map((c)=>c.warn")
 js=swap(js,"this.state.cat=cat;","this.state.cat=displayCatalog(cat);")
 js=swap(js,"this.state.cat=await api.listsCatalog(true);","this.state.cat=displayCatalog(await api.listsCatalog(true));")
 # Keep the fork version supplied by the daemon separate from its upstream base.
@@ -127,13 +128,27 @@ busy=register('Настройки сети применяются. Повтор�
               'Network settings are being applied. Try again in a few seconds.')
 js=swap(js,"async function request(method,path,body,opts={}){",
     """let changing=false,dnsUntil=0;
+const dnsStamp='bloom.dnsUntil';
+function dnsBusy(){
+if(changing||performance.now()<dnsUntil)return true;
+try{
+const left=Number(localStorage.getItem(dnsStamp))-Date.now();
+return left>0&&left<=1500;
+}catch{return false;}
+}
+function dnsWait(){
+dnsUntil=performance.now()+1500;
+try{localStorage.setItem(dnsStamp,String(Date.now()+1500));}catch{}
+}
 async function request(method,path,body,opts){
 const dns=path==='/settings'&&method==='PUT'&&body?.dns;
-if(!dns&&path!=='/connect')return send(method,path,body,opts);
-if(changing||performance.now()<dnsUntil)throw new ApiError(409,'network_busy',t(%s));
+const select=path==='/select'&&__store.store.state?.connection?.status==='on';
+if(!dns&&!select&&path!=='/connect')return send(method,path,body,opts);
+if(dnsBusy())throw new ApiError(409,'network_busy',t(%s));
 changing=true;
+if(dns)dnsWait();
 try{return await send(method,path,body,opts);}
-finally{if(dns)dnsUntil=performance.now()+1500;changing=false;}
+finally{if(dns)dnsWait();changing=false;}
 }
 async function send(method,path,body,opts={}){"""%busy)
 # A running engine does not guarantee internet access through the tunnel.
@@ -148,18 +163,96 @@ running=register('VPN включён','VPN on')
 down=register('Сбой проверки VPN','VPN check failed')
 unknown=register('Доступ через VPN не проверен','VPN access unverified')
 js=swap(js, "st==='on'?`${esc(t('Подключено')) } ·",
-        "st==='on'&&vpnHealth.status<0?esc(t("+down+")):st==='on'?`${esc(vpnHealth.status?t('Подключено'):t("+running+")) } ·")
+        "st==='on'&&vpnHealth.status<0?esc(t("+down+")):st==='on'?`${esc(vpnHealth.status?t('Подключено'):vpnHealth.checking?vpnHealth.word('checking'):t("+running+")) } ·")
 js=swap(js, 'o.set(orbState(st),', "o.set(st==='on'&&vpnHealth.status<0?'error':orbState(st),")
 js=swap(js, 'class="dk-chip" data-st="${esc(st) }"',
         'class="dk-chip" data-st="${st===\'on\'&&vpnHealth.status!==1?vpnHealth.status?\'error\':\'unknown\':esc(st) }"')
 js=swap(js, "if(st==='on'&&ex&&ex.ip)", "if(st==='on'&&vpnHealth.status===1&&ex&&ex.ip)",2)
 js=swap(js, "else if(st==='on')text=t('Нажмите, чтобы отключиться');",
-        "else if(st==='on'){text=vpnHealth.status<0?t("+down+"):vpnHealth.status?t('Нажмите, чтобы отключиться'):t("+unknown+");if(vpnHealth.status<0)cls=' is-danger';}")
+        """else if(st==='on'){
+text=vpnHealth.status<0?t(%s):vpnHealth.status?vpnHealth.word('confirmed')+' · '+t('Нажмите, чтобы отключиться'):vpnHealth.checking?vpnHealth.word('checking'):t(%s);
+if(vpnHealth.status<0)cls=' is-danger';
+actions=`<div class="hint__acts">
+<span class="t-foot" data-dns>${esc(vpnHealth.dns(__settings.dnsLabel))}</span>
+<button type="button" class="link press" data-act="reconnect">${icon('refresh','i--16')}${esc(vpnHealth.word('retry'))}</button></div>`;
+}"""%(down,unknown))
+js=swap(js, "case'orb':return toggle();", "case'reconnect':return vpnHealth.reconnect();case'orb':return toggle();")
+js=swap(js, "case'toggle':return toggleConnection();",
+        "case'reconnect':return vpnHealth.reconnect();case'toggle':return toggleConnection();")
+for field in ('text','hint'):
+    js=swap(js, "else if(st==='reconnecting')"+field+"=t(",
+            "else if(st==='reconnecting'&&store.pending!=='reconnecting')"+field+"=t(")
+js=swap(js, 'return`<h2 class="dk-cc__title',
+        """if(st==='on')acts+=`<button type="button" class="btn btn--secondary dk-btn press" data-act="reconnect">${icon('refresh','i--16')}${esc(vpnHealth.word('retry'))}</button>`;
+return`<h2 class="dk-cc__title""")
 js=swap(js, "}else if(st==='on'||st==='connecting'||st==='reconnecting'){body=",
-        """}else if(st==='on'){body=`<p class="dk-muted${vpnHealth.status<0?' is-danger':'' }">${esc(vpnHealth.status<0?t(%s):vpnHealth.status?t(%s):t(%s)) }</p>`;
+        """}else if(st==='on'){body=`<p class="dk-muted${vpnHealth.status<0?' is-danger':'' }">${esc(vpnHealth.status<0?t(%s):vpnHealth.status?t(%s):vpnHealth.checking?vpnHealth.word('checking'):t(%s)) }</p>`;
 }else if(st==='connecting'||st==='reconnecting'){body="""%(down,running,unknown))
+js=swap(js, 'const dns=store.state.dnsNow;', 'const dns=vpnHealth.dns(dnsLabel,true);')
+js=swap(js, '<span>DNS: ${esc(dnsLabel(dns)) }</span>${store.state.dnsActive?',
+        '<span data-dns>${esc(dns) }</span>${store.settings?.dns?.interceptLan!==false&&store.state.dnsActive?')
+# The same explicit opt-in belongs next to the fallback order. Never enable
+# parallel queries just because someone added a second resolver.
+parallel="R.sw({icon:'merge',title:t("+text('289')+"),sub:t("+text('290')+"),on:dns.parallel,act:'dnsPar'})"
+js=swap(js, parallel, "parallelSwitch(dns)")
+js=swap(js, "const SCREENS={root:", """function parallelSwitch(dns){
+const available=dns.fallbacks?.length;
+return R.sw({icon:'merge',title:t(%s),sub:available?t(%s):vpnHealth.word('noBackup'),
+on:dns.parallel,disabled:!available&&!dns.parallel,act:'dnsPar'});
+}
+const SCREENS={root:"""%(text('289'),text('290')))
+toggle="dnsPar(){save({dns:{...store.settings.dns,parallel:!store.settings.dns.parallel}});},"
+js=swap(js, "act:{qUp(el)", "act:{"+toggle+"qUp(el)")
+js=swap(js, "active=store.state.dnsActive||dns.remote;", "active=vpnHealth.resolvers();")
+js=swap(js, "const now=(a)=>(a===active?", "const now=(a)=>(active.includes(a)?")
+js=swap(js, "return sec('',rows,t("+text('309')+"))",
+        "return sec('',rows,dns.parallel&&list.length?'':t("+text('309')+"))"
+        "+(dns.interceptLan&&list.length?sec('',[parallelSwitch(dns)]):'')")
+js=swap(js, "qDel(el){save({dns:{...store.settings.dns,fallbacks:store.settings.dns.fallbacks.filter((_,i)=>i!==+el.dataset.v)}});",
+        """qDel(el){const dns=store.settings.dns,fallbacks=dns.fallbacks.filter((_,i)=>i!==+el.dataset.v);
+save({dns:{...dns,fallbacks,parallel:!!fallbacks.length&&dns.parallel}});""")
+js=swap(js, "if(act&&w.message.length>60)",
+        "const why=vpnHealth.explain(w.code,w.message);if(act&&(w.code==='vpn_unreachable'||why.length>60))")
+js=swap(js, "if(dismissed.includes(w.code))continue;",
+        "if(dismissed.includes(w.code)||(w.code==='vpn_unreachable'&&vpnHealth.status===1))continue;")
+js=swap(js, "esc(w.message) }</p>", "esc(why) }</p>")
+js=swap(js, "text(np.last.text,", "text(vpnHealth.explain(np.last.verdict),")
+js=swap(js, "np.events.slice(0,8)", "vpnHealth.history(np?.events)")
+js=swap(js, "text(e.text,[dateTime(e.at)", "text(vpnHealth.explain(e.verdict),[dateTime(e.at)")
+# Keep the original translation order while letting history render on timeout.
+events=next(line for line in js.splitlines() if line.startswith("const ev=vpnHealth.history("))
+section="(ev.length?sec(t("+text('803')+"),ev,''):'')"
+js=swap(js,events,"function eventRows(){"+events+"return ev;}")
+js=swap(js,'+'+section+';', '+recentFailures();function recentFailures(){const ev=eventRows();return '+section+';}')
+js=swap(js,"function netprobeSec(np){if(!np||!np.last)return'';",
+        "function netprobeSec(np){if(!np?.last)return recentFailures();")
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
+# Leave the fixed server picker clear of Reconnect on short phone screens.
+html=swap(html,'</head>',"""<style>
+.hint,.hint__acts{max-width:min(360px,100%)}
+.hint [data-dns]{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.home:has(.hb){gap:12px}
+.home:has(.hb) .status{padding-top:8px}
+.home:has(.hb) .orb-wrap{padding:10px 0;gap:12px}
+.home:has(.hb) #orb{height:160px;transform:scale(.7)}
+@media(max-height:700px){
+.home .status{padding-top:12px}
+.home .orb-wrap{padding:10px 0;gap:12px}
+#orb{height:160px;transform:scale(.7)}
+.hint__acts{gap:4px;margin-top:8px}
+}
+@media(max-height:780px){
+.home:has(.hb) .orb-wrap:has([data-dns]){flex-direction:column-reverse;order:-1}
+#hb{order:-2}
+}
+@media(max-height:640px){
+.home:has(.hb) .orb-wrap:has([data-dns]){flex-direction:row;justify-content:center}
+.home:has(.hb) .orb-wrap:has([data-dns]) #orb{width:98px;height:110px;transform:scale(.42)}
+.hint{min-width:0}
+}
+</style>
+</head>""")
 check(len(applied)==554 and not skipped,(len(applied),skipped))
 fallback={key(pair(n)[0]):pair(n)[1] for n in ('001','002','049','910','911','912','913','914','915','916','917')}
 js=swap(js,"let dict=null;", "let dict=null;\nconst emergency="+encode(fallback)+";")
@@ -174,6 +267,11 @@ check(len(d)==len(translations),'keys')
 en=encode(dict(sorted(d.items(),key=lambda x:x[1]))).encode()
 def token(b):return hashlib.sha256(b).hexdigest()[:10]
 js=swap(js,'252549fa0b',token(en))
+# The embedded gzip slots have fixed lengths. Shorten local bindings only.
+# Keep the named boundaries used to test the actual packaged modules in a VM.
+js=subprocess.run(['node','node_modules/terser/bin/terser','--keep-fnames',
+                   '--mangle','reserved=[__i18n,__api,__store,__model,vpnHealth,t]'],
+                  input=js.encode(),stdout=subprocess.PIPE,check=True).stdout.decode().rstrip()
 html=swap(html,'406ca0bf3f',token(js.encode()))
 files={path:en,'app.js':js.encode(),'index.html':html.encode()}
 folder=w/'ui2'

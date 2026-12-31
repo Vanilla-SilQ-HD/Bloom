@@ -61,7 +61,20 @@ def request(case, timeout, *, channel=None):
                 ok = sock.makefile("rb").readline(128).startswith(b"HTTP/1.1 200 ")
             else:
                 sock.sendall(message if udp else net.frame(message))
-                data = sock.recv(512) if udp else net.read_exact(sock, int.from_bytes(net.read_exact(sock, 2), "big"))
+                if udp:
+                    # A queued late reply must not keep a continuously reused
+                    # socket one response behind for the rest of the test.
+                    deadline = time.monotonic() + timeout
+                    while True:
+                        data = sock.recv(512)
+                        if channel is None or token in data.lower():
+                            break
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            return token, False
+                        sock.settimeout(left)
+                else:
+                    data = net.read_exact(sock, int.from_bytes(net.read_exact(sock, 2), "big"))
                 if port == 53:
                     ok = (data[:2] == message[:2] and token in data.lower() and not data[3] & 15
                           and data.endswith(socket.inet_aton(net.SITE)))
@@ -111,15 +124,21 @@ def check(path, cases=CASES, upstream=None, *, channels=None):
     print("LAN", ", ".join(cases), "->", path, flush=True)
 
 
-def disconnect_with_udp(router):
-    """Keep the original UDP source ports open when WAN NAT takes over."""
+@contextmanager
+def udp_sockets(cases):
     with ExitStack() as stack:
         channels = {}
-        for case in ("udp", "udp443", "external"):
+        for case in cases:
             host, port, _ = CASES[case]
             sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
             sock.connect((host, port))
             channels[case] = sock
+        yield channels
+
+
+def disconnect_with_udp(router):
+    """Keep the original UDP source ports open when WAN NAT takes over."""
+    with udp_sockets(("udp", "udp443", "external")) as channels:
         check("vpn", channels, channels=channels)
         router.disconnect_and_check(CASES)
         check("direct", channels, channels=channels)
@@ -130,9 +149,10 @@ def disconnect_with_udp(router):
 def protected(label, cases=WATCH):
     """A timeout is allowed while reconfiguring. Direct delivery is always a failure."""
     stop = threading.Event()
+    observed = {name: [] for name in cases}
 
     def loop(name):
-        probes = []
+        probes = observed[name]
         while not stop.is_set():
             token, _ = request(name, .8)
             probes.append(token)
@@ -142,7 +162,7 @@ def protected(label, cases=WATCH):
     with ThreadPoolExecutor(max_workers=len(cases)) as pool:
         tasks = {name: pool.submit(loop, name) for name in cases}
         try:
-            yield
+            yield observed
         finally:
             stop.set()
     counts = {}

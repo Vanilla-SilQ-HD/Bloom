@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 (cd outputs/release && sha256sum --strict -c SHA256SUMS)
 python3 -B tests/fixtures.py --router --offline
-limit=1080
+limit=1800
 for arg in "$@"; do
-  case "$arg" in --stress|--stress=*) limit=15480 ;; esac
+  case "$arg" in --stress|--stress=*) limit=30600 ;; esac
 done
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   # The hosted runner restricts unprivileged user namespaces. Stage only public
@@ -15,7 +15,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   mkdir -p "$stage/ui/tests" "$stage/ui/outputs/release"
   cp ../VERSION "$stage/"
   cp tests/fixtures.py tests/router.py tests/traffic.py tests/probes.py tests/startup.py \
-    tests/port-watch.sh tests/stress.py "$stage/ui/tests/"
+    tests/port-watch.sh tests/stress.py tests/recovery.py tests/tls_peer.py "$stage/ui/tests/"
   cp -R outputs/fixtures "$stage/ui/outputs/"
   arch=${BLOOM_TEST_ARCH:-x86_64}
   cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-"$arch"-fork-*.tar.gz \

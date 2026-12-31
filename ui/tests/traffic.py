@@ -78,6 +78,8 @@ QUESTION = b"\x04demo\x07example\x03net\0\0\1\0\1"
 GATEWAY = b"\x07gateway\x04test\0"
 bootstrap_queries = []
 dns_failure = threading.Event()
+silent_dns = {host: threading.Event() for host in (REMOTE_DNS, SECOND_DNS)}
+withheld_dns = {host: set() for host in silent_dns}
 
 
 def observe(message, tunnel, host, port):
@@ -162,7 +164,7 @@ class Endpoint(socketserver.BaseRequestHandler):
                     command = read(1)[0]
                     header = b"\0\0"
                     if command == 3:
-                        # Only one XUDP New frame to an IPv4 destination per test socket.
+                        # One XUDP session to a fixed IPv4 destination per stream.
                         meta = read(length())
                         if len(meta) < 12 or meta[2:5] != b"\1\1\2" or meta[7] != 1:
                             return
@@ -189,15 +191,30 @@ class Endpoint(socketserver.BaseRequestHandler):
                             refused.set()
                             return
                         observe(data, tunnel, host, port)
+                        if tunnel and port == 53 and host in silent_dns and silent_dns[host].is_set():
+                            # Capture the actual withheld question. A concurrent
+                            # LAN probe may use the stalled upstream stream first.
+                            match = re.search(rb"b23[0-9a-f]{12}", data.lower())
+                            if match:
+                                with packet_lock:
+                                    withheld_dns[host].add(match[0])
+                            # Leave the query unanswered. Closing immediately would
+                            # turn a resolver timeout into a much faster TCP error.
+                            time.sleep(12)
+                            return
                         reply = answer(data) if port == 53 else data
                         if not reply:
                             return
                         conn.sendall(header + frame(reply))
-                        if command != 1:
-                            return
-                        # DNS over TCP can carry several queries. Only the
-                        # first reply on the stream has a VLESS header.
                         header = b""
+                        if command == 3:
+                            # Closing after each reply would mask stale transports
+                            # on WAN changes. Only accept updates to this session.
+                            update = read(length())
+                            if (update[:4] != meta[:2] + b"\2\1" or
+                                    (len(update) != 4 and update[4:12] != meta[4:12])):
+                                return
+                            header = frame(meta[:2] + b"\2\1" + meta[4:12])
                 if port != 80:
                     return
                 first = conn.makefile("rb").readline(1024)
@@ -244,7 +261,22 @@ def check_dns_stream():
         assert read_exact(sock, len(expected)) == expected, "Incomplete DNS stream"
 
 
-def setup(*, diagnostics=False, second_tunnel=False):
+def check_udp_streams():
+    endpoint = struct.pack("!HB", 19090, 1) + socket.inet_aton(SITE)
+    prefix = b"\0" + ID.bytes + b"\0"
+    new = b"\0\1\1\1\2" + endpoint
+    update = b"\0\1\2\1"
+    reply = frame(update + new[4:])
+    for request, start, follow, response in (
+            (prefix + b"\2" + endpoint, b"", b"", b""),
+            (prefix + b"\3", frame(new), frame(update), reply)):
+        with socket.create_connection((TUNNEL, 8443), timeout=4) as sock:
+            sock.sendall(request + start + frame(b"one") + follow + frame(b"two"))
+            expected = b"\0\0" + response + frame(b"one") + response + frame(b"two")
+            assert read_exact(sock, len(expected)) == expected, "Incomplete UDP stream"
+
+
+def setup(*, diagnostics=False, second_tunnel=False, tls=False):
     if not __debug__ or os.geteuid() != 0 or int(open("/proc/self/uid_map").read().split()[2]) != 1:
         raise RuntimeError("Use unshare -Urn python3 tests/router.py")
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
@@ -278,7 +310,11 @@ def setup(*, diagnostics=False, second_tunnel=False):
         if second_tunnel:
             ip("addr", "add", SECOND_TUNNEL + "/32", "dev", "lo")
             serve(socketserver.ThreadingTCPServer((SECOND_TUNNEL, 8443), Endpoint))
-            check_dns_stream()
+        check_dns_stream()
+        check_udp_streams()
+        if tls:
+            import tls_peer
+            tls_peer.start()
     finally:
         os.setns(lan_net, 0)
         os.close(lan_net)

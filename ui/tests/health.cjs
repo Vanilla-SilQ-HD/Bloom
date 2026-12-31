@@ -6,21 +6,51 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   const down = ru ? 'Сбой проверки VPN' : 'VPN check failed';
   const pending = ru ? 'Доступ через VPN не проверен' : 'VPN access unverified';
   const ok = ru ? 'Подключено' : 'Connected';
+  const retry = ru ? 'Переподключить' : 'Reconnect';
+  const recovering = ru ? 'Переподключение…' : 'Reconnecting…';
+  const checking = ru ? 'Проверяем доступ…' : 'Checking access…';
+  const fallback = ru ? 'Запасной DNS' : 'Backup DNS';
   const now = Date.now();
   const server = {key:'demo', name:'Lab', supported:true, ping:{state:'ok',ms:12}};
   const state = {
     now, activeSubscriptionId:'lab', subscriptions:[{id:'lab', name:'Test', kind:'single', serversCount:1}],
     connection:{status:'on', subscriptionId:'lab', serverKey:server.key, serverName:server.name, since:now-120000},
-    warnings:[], exit:{ip:'192.0.2.7',countryCode:'NL'}, traffic:{}
+    dnsNow:'1.1.1.1', dnsActive:'1.1.1.1', warnings:[], exit:{ip:'192.0.2.7',countryCode:'NL'}, traffic:{}
   };
   let sample = null;
+  let noResult = false;
+  const settings = await page.evaluate(async ()=>(await fetch('/api/settings')).json());
+  settings.dns = {interceptLan:true,remote:'9.9.9.9',fallbacks:['1.1.1.1'],parallel:false};
+  const saves = [];
+  // When the direct route is also down, the real router can report only
+  // direct_broken. The failed VPN sample must still appear in the history.
+  const events = ['ok','no_wan','ok','vpn_server_down','isp_down','vpn_cut','whitelist','direct_broken']
+    .map((verdict,i)=>({verdict,at:now-i*60000,text:'untranslated event '+i}));
+  let reconnects = 0;
+  let release;
   let disconnected = false;
-  await page.route(origin+'/api/**', route => {
+  await page.route(origin+'/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     switch(path) {
       case '/api/state': return route.fulfill({json:state});
       case '/api/subscriptions/lab/servers': return route.fulfill({json:{servers:[server],auto:false,selectedKey:'demo'}});
-      case '/api/netprobe': return route.fulfill({json:{last:sample && {sample}}});
+      case '/api/netprobe': return route.fulfill({json:noResult?{}:{last:sample && {sample,verdict:sample.vpn?'ok':'direct_broken'},events}});
+      case '/api/settings':
+        if(route.request().method()==='PUT'){
+          const change=route.request().postDataJSON();
+          saves.push(change);
+          Object.assign(settings,change);
+        }
+        return route.fulfill({json:settings});
+      case '/api/connect':
+        assert.equal(route.request().method(),'POST');
+        assert.deepEqual(route.request().postDataJSON(),{});
+        reconnects++;
+        await new Promise(resolve=>{release=resolve});
+        state.connection.since=state.now;
+        state.dnsNow='9.9.9.9';
+        state.dnsActive=null;
+        return route.fulfill({json:state});
       case '/api/disconnect':
         assert.equal(route.request().method(),'POST');
         disconnected = true;
@@ -37,6 +67,8 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   const chip = page.locator('.dk-chip');
   const show = async (selector, text) => page.locator(selector).filter({hasText:text}).first().waitFor({state:'visible'});
   await show('#ovExit',pending);
+  await show('.dk-dns',ru?'запасной':'backup');
+  await show('.dk-cc__acts [data-act="reconnect"]',retry);
   assert.equal(await chip.getAttribute('data-st'),'unknown');
   assert.equal(await page.getByText(state.exit.ip,{exact:true}).count(),0);
   const poll = async (vpn,age=0) => {
@@ -58,14 +90,132 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   await shot('health-down');
   await page.setViewportSize({width:390,height:844});
   await show('.hint__t',down);
+  await show('[data-dns]',fallback);
   assert.equal(await page.locator('.result__ok').count(),0);
   await shot('health-mobile');
+  async function checkPhones(){
+    for(const [width,height] of [[320,568],[360,720],[390,844]]){
+      await page.setViewportSize({width,height});
+      const button=page.getByRole('button',{name:retry,exact:true});
+      await button.waitFor();
+      await page.evaluate(()=>window.scrollTo(0,0));
+      const fit=await button.evaluate(el=>{
+        const {x,y,width,height,bottom}=el.getBoundingClientRect();
+        return {x,y,width,bottom,visible:el.contains(document.elementFromPoint(x+width/2,y+height/2)),
+                limit:document.querySelector('.sbar').getBoundingClientRect().top};
+      });
+      assert(fit.x>=0&&fit.x+fit.width<=width&&fit.y>=0&&fit.bottom<=fit.limit&&fit.visible,
+             'Reconnect at '+width+'px '+JSON.stringify(fit));
+      assert(await page.locator('#orbBtn').evaluate(el=>{
+        const {x,y,width,height}=el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x+width/2,y+height/2));
+      }),'Manual disconnect at '+width+'px');
+    }
+  }
+  await checkPhones();
   await poll(true,100000);
   await show('.hint__t',pending);
   await poll(true);
   await show('.result__text',state.exit.ip);
+  state.now=await page.evaluate(()=>Date.now());
+  sample={vpn:true,at:state.now-1000};
+  const reconnect = async button => {
+    release=null;
+    await Promise.all([page.waitForRequest(r=>r.url()===origin+'/api/connect'),button.click()]);
+    try {
+      await show('body',recovering);
+      assert.doesNotMatch(await page.locator('body').innerText(),/Соединение прервалось|The connection dropped/);
+    } finally {release?.()}
+  };
+  await reconnect(page.getByRole('button',{name:retry,exact:true}));
+  await show('.hint__t',checking);
+  assert.equal(reconnects,1);
+  assert.equal(disconnected,false);
+  assert.equal(await page.locator('.result__ok').count(),0);
+  await show('[data-dns]',ru?'Основной DNS':'Primary DNS');
+  await poll(true);
+  await show('.hint__t',ok);
+  await page.setViewportSize({width:1366,height:900});
+  await show('.dk-chip',ok);
+  const section = async id => page.goto(origin+'/?health#/'+id);
+  await section('diagnostics');
+  await show('body',ru?'Недавние сбои сети':'Recent network problems');
+  const diagnostics=await page.locator('body').innerText();
+  const recent=diagnostics.split(ru?'Недавние сбои сети':'Recent network problems').at(-1);
+  assert(recent.includes(ru?'Нет доступа через VPN':'No internet access through the VPN'),recent);
+  for(const text of ru ? ['Проверьте WAN','VPN-сервер не отвечает','Проверьте связь с провайдером',
+      'Попробуйте переподключиться','Передача данных через VPN обрывается'] :
+      ['Check the WAN link','VPN server is unreachable','Check your ISP connection',
+      'Try reconnecting','Data transfer through the VPN is interrupted'])assert(diagnostics.includes(text),text);
+  assert.doesNotMatch(diagnostics,/untranslated event|только некоторые сайты|Only some sites/);
+  // An absent diagnostic response may not erase known failures or reuse a success.
+  await section('');
+  await show('.dk-chip',ok);
+  noResult=true;
+  await section('diagnostics');
+  await show('body',ru?'Недавние сбои сети':'Recent network problems');
+  await show('body',ru?'VPN-сервер не отвечает':'VPN server is unreachable');
+  noResult=false;
+  await section('dnsQueue');
+  const toggle=page.locator('[data-act="dnsPar"]:visible').first();
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'),'false');
+  assert.match(await toggle.innerText(),ru?/Оба видят запросы/:/Both see your queries/);
+  const save = async button => {
+    const saved=page.waitForResponse(r=>r.url()===origin+'/api/settings'&&r.request().method()==='PUT');
+    await button.click();
+    assert.equal((await saved).status(),200);
+    await page.clock.fastForward(2000);
+  };
+  await save(toggle);
+  assert.equal(await toggle.getAttribute('aria-checked'),'true');
+  const use=ru?'используется':'in use';
+  for(const key of ['q-main','q-1.1.1.1'])await show('[data-key="'+key+'"]',use);
+  await section('');
+  await show('.dk-dns',ru?'DNS параллельно':'Parallel DNS');
+  // On a fresh tab the user has not opened the settings screen yet.
+  state.now=await page.evaluate(()=>Date.now());
+  sample={vpn:true,at:state.now};
+  await page.reload();
+  await show('.dk-dns',ru?'DNS параллельно':'Parallel DNS');
+  await section('dnsQueue');
+  await save(page.locator('[data-act="qDel"]:visible').first());
+  assert.deepEqual(saves,[{dns:{interceptLan:true,remote:'9.9.9.9',fallbacks:['1.1.1.1'],parallel:true}},
+                          {dns:{interceptLan:true,remote:'9.9.9.9',fallbacks:[],parallel:false}}]);
+  await section('tunnel');
+  await toggle.waitFor();
+  assert(await toggle.isDisabled());
+  await section('');
+  await show('.dk-chip',ok);
+  state.now=await page.evaluate(()=>Date.now());
+  await reconnect(page.locator('.dk-cc__acts [data-act="reconnect"]'));
+  await show('.dk-chip',checking);
+  assert.equal(reconnects,2);
+  assert.equal(disconnected,false);
+  await page.setViewportSize({width:390,height:844});
   await poll(false);
   await show('.hint__t',down);
+  state.warnings=[{code:'vpn_unreachable',message:'VPN'},
+    {code:'no_router_password',message:ru?
+      'У роутера нет пароля. Любой в сети может открыть эту панель. Задайте пароль в разделе администрирования LuCI.':
+      'The router has no password. Anyone on the network can open this panel. Set a password under Administration in LuCI.'}];
+  state.now=await page.evaluate(()=>Date.now());
+  sample={vpn:false,at:state.now};
+  await page.reload();
+  await show('.hint__t',down);
+  assert.equal(await page.locator('#hb .hb').count(),2);
+  await checkPhones();
+  await page.clock.fastForward(1000);
+  await poll(true);
+  await show('.hint__t',ok);
+  assert.equal(await page.locator('#hb .hb').count(),1,'only hide the outdated VPN warning');
+  await poll(false);
+  await show('.hint__t',down);
+  assert.equal(await page.locator('#hb .hb').count(),2);
+  await reconnect(page.getByRole('button',{name:retry,exact:true}));
+  await show('.hint__t',down);
+  assert.equal(reconnects,3);
+  assert.equal(disconnected,false);
   await Promise.all([page.waitForResponse(r=>r.url()===origin+'/api/disconnect'),page.locator('.orb__btn').click()]);
   assert(disconnected,'the switch must disconnect a running but unreachable tunnel');
   console.log(lang,'VPN reachability and disconnect OK');

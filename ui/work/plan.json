@@ -3473,8 +3473,8 @@
     "1p9dqqx · app.js 2157",
     "Основной и первый запасной одновременно — отвечает тот, кто быстрее",
     "The main and the first backup at once — the faster one answers",
-    "Bloom отправляет запрос основному и первому запасному серверу и использует первый полученный ответ.",
-    "Bloom queries the primary and first backup DNS servers together and uses the first response.",
+    "Bloom спрашивает основной и первый запасной сервер одновременно. Оба видят запросы. Используется первый ответ.",
+    "Bloom queries the primary and first backup server at once. Both see your queries. Bloom uses the first reply.",
     "",
     "Смысл",
     "RU + EN"
@@ -3701,8 +3701,8 @@
     "w2dxs3 · app.js 2185",
     "Основной выбирается в «Туннеле и DNS». Bloom проверяет DNS через VPN каждые 30 секунд: не ответил три раза подряд — переходит на первый рабочий из списка, а когда основной снова отвечает — возвращается к нему. При переходе VPN переподключается на пару секунд.",
     "The main one is chosen in “Tunnel and DNS”. Bloom checks the DNS through the VPN every 30 seconds: after three failures in a row it switches to the first working one on the list, and returns to the main one when it answers again. The VPN reconnects for a couple of seconds on each switch.",
-    "Основной сервер задаётся в разделе «Туннель и DNS». Bloom проверяет DNS через VPN каждые 30 секунд. После трёх неудачных проверок подряд Bloom выбирает первый доступный запасной сервер. Когда основной снова отвечает, Bloom возвращается к нему. При переключении соединение VPN может прерваться на несколько секунд.",
-    "Choose the primary server in “Tunnel and DNS”. Bloom checks DNS via the VPN every 30 seconds. After three consecutive failures, it switches to the first available backup and switches back when the primary responds again. The VPN reconnects briefly on each switch.",
+    "При последовательной проверке переход на запасной DNS может занять около двух минут. Для быстрого ответа добавьте запасной сервер и включите параллельный опрос.",
+    "Switching to a backup server can take about two minutes. For faster replies, add a backup server and enable parallel queries.",
     "",
     "Смысл",
     "RU + EN"
@@ -9629,8 +9629,8 @@
     "ccee96 · app.js 3279",
     "Смены за неделю",
     "Changes this week",
-    "Изменения подключения за неделю",
-    "Connection changes over the past week",
+    "Недавние сбои сети",
+    "Recent network problems",
     "",
     "Редактура",
     "RU + EN"
