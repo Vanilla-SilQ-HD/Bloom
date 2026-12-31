@@ -94,7 +94,7 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   assert.equal(await page.locator('.result__ok').count(),0);
   await shot('health-mobile');
   async function checkPhones(){
-    for(const [width,height] of [[320,568],[360,720],[390,844]]){
+    for(const [width,height] of [[320,568],[320,641],[360,720],[320,721],[320,781],[320,821],[390,844]]){
       await page.setViewportSize({width,height});
       const button=page.getByRole('button',{name:retry,exact:true});
       await button.waitFor();
@@ -107,8 +107,9 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
       assert(fit.x>=0&&fit.x+fit.width<=width&&fit.y>=0&&fit.bottom<=fit.limit&&fit.visible,
              'Reconnect at '+width+'px '+JSON.stringify(fit));
       assert(await page.locator('#orbBtn').evaluate(el=>{
-        const {x,y,width,height}=el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(x+width/2,y+height/2));
+        const {x,y,width,height,bottom}=el.getBoundingClientRect();
+        return bottom<=document.querySelector('.sbar').getBoundingClientRect().top&&
+               el.contains(document.elementFromPoint(x+width/2,y+height/2));
       }),'Manual disconnect at '+width+'px');
     }
   }
@@ -216,6 +217,13 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   await show('.hint__t',down);
   assert.equal(reconnects,3);
   assert.equal(disconnected,false);
+  state.warnings.push({code:'update_available',message:ru?'Есть обновление Bloom.':'A Bloom update is available.'});
+  state.now=await page.evaluate(()=>Date.now());
+  sample={vpn:false,at:state.now};
+  await page.reload();
+  await show('.hint__t',down);
+  assert.equal(await page.locator('#hb .hb').count(),3);
+  await checkPhones();
   await Promise.all([page.waitForResponse(r=>r.url()===origin+'/api/disconnect'),page.locator('.orb__btn').click()]);
   assert(disconnected,'the switch must disconnect a running but unreachable tunnel');
   console.log(lang,'VPN reachability and disconnect OK');

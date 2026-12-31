@@ -236,21 +236,23 @@ html=swap(html,'</head>',"""<style>
 .home:has(.hb) .status{padding-top:8px}
 .home:has(.hb) .orb-wrap{padding:10px 0;gap:12px}
 .home:has(.hb) #orb{height:160px;transform:scale(.7)}
-@media(max-height:700px){
+@media(max-width:389px){
+.home .hb__t{font-size:14px;line-height:18px}
+}
+@media(max-height:820px){
+.home:has(.hb) .orb-wrap:has([data-dns]){flex-direction:column-reverse;order:-1}
+#hb{order:-2}
+}
+@media(max-height:720px){
 .home .status{padding-top:12px}
 .home .orb-wrap{padding:10px 0;gap:12px}
 #orb{height:160px;transform:scale(.7)}
 .hint__acts{gap:4px;margin-top:8px}
-}
-@media(max-height:780px){
-.home:has(.hb) .orb-wrap:has([data-dns]){flex-direction:column-reverse;order:-1}
-#hb{order:-2}
-}
-@media(max-height:640px){
 .home:has(.hb) .orb-wrap:has([data-dns]){flex-direction:row;justify-content:center}
 .home:has(.hb) .orb-wrap:has([data-dns]) #orb{width:98px;height:110px;transform:scale(.42)}
 .hint{min-width:0}
 }
+.home:has(.hb:nth-child(3)) .orb-wrap:has([data-dns]){order:-3}
 </style>
 </head>""")
 check(len(applied)==554 and not skipped,(len(applied),skipped))
