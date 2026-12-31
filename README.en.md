@@ -22,11 +22,16 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 - Built-in profile names, diagnostic messages and list descriptions follow the dashboard language. Custom profiles keep their original names.
 - Version 0.2.1 clarifies 12 more messages in both languages. The Kill Switch description distinguishes a VPN failure from a manual disconnect. DNS diagnostics now take the VPN connection state into account.
 
-## VPN status and hostname startup in 0.2.4
+## Changes in 0.2.4
 
 - **VPN on** means the service is running. The dashboard shows **Connected** and the exit IP only after a successful connectivity check through the current tunnel. If the check fails, the dashboard shows **VPN check failed**. You can still disconnect.
 - While open, the dashboard reads the router’s built-in diagnostics about every 15 seconds. The router runs checks on its own schedule. Samples older than 90 seconds or from before the connection started are ignored. A brief outage between checks may go undetected.
 - When OpenWrt needs the VPN server’s IP address to bring up the tunnel on boot, you can [configure a startup DNS resolver](ui/README.en.md#bootstrap). This option is off by default. It requires SSH access and a single-server subscription. The resolver will see the server hostname. Client DNS rules stay in place.
+- After you manually disconnect the VPN on OpenWrt, apps can receive replies on the same UDP port again. This covers IPv4 traffic, including queries to external DNS servers. The fix applies to new flows on systems that [support conntrack zones](ui/README.en.md#udp).
+
+**If an app stops responding after a WAN address change** while new connections are working, try [selecting the highlighted row in Servers again](ui/README.en.md#wan-udp). Keep the VPN on.
+
+If you see `Address in use` on OpenWrt, you can [start port diagnostics](ui/README.en.md#ports) before trying again. The script shows which processes are listening on each port when the error occurs and two seconds later. On a physical router, run the script manually.
 
 ## OpenWrt network protection in 0.2.3
 
@@ -57,7 +62,7 @@ Starting with **Bloom 0.2.0**, the dashboard checks [Vanilla-SilQ-HD/Bloom relea
 
 ## Install or update the fork
 
-The build in [VERSION](VERSION) is based on Bloom Router **0.1.1**. The manual installation example below uses [Bloom 0.2.3](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.3). The online commands download the latest stable release.
+The build in [VERSION](VERSION) is based on Bloom Router **0.1.1**. The manual installation instructions below use [Bloom 0.2.4](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.4). If this release is still pending, use the [latest stable release](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest). The online installer selects it automatically.
 
 Back up your settings and connect to the router over SSH as root. The following commands download the [latest stable installer](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) and check compatibility without installing anything.
 
@@ -73,7 +78,7 @@ If the check succeeds and the architecture is correct, run the installer.
 sh /tmp/bloom-install.sh
 ```
 
-- To install a specific release, add `--version 0.2.3` to both `sh` commands.
+- To install a specific release, add `--version 0.2.4` to both `sh` commands.
 - Find the last installed fork version in `/usr/share/bloom/fork-version` on OpenWrt or `/opt/share/bloom/fork-version` on Entware.
 - To remove Bloom and keep your settings, run `sh /tmp/bloom-install.sh --uninstall` while the script is available.
 
@@ -81,26 +86,28 @@ sh /tmp/bloom-install.sh
 
 ## Choose a package manually
 
-For **Bloom 0.2.3**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
+For **Bloom 0.2.4**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/SHA256SUMS) and one archive from the table. For another version, get all three files from [the same release](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The fork ships as `.tar.gz` archives.
 
 | Processor | Archive |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-aarch64-fork-0.2.3.tar.gz) |
-| ARMv7 (32-bit) | [bloom-armv7-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-armv7-fork-0.2.3.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-mips-fork-0.2.3.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-mipsel-fork-0.2.3.tar.gz) |
-| RISC-V (64-bit) | [bloom-riscv64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-riscv64-fork-0.2.3.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-x86_64-fork-0.2.3.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-aarch64-fork-0.2.4.tar.gz) |
+| ARMv7 (32-bit) | [bloom-armv7-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-armv7-fork-0.2.4.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-mips-fork-0.2.4.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-mipsel-fork-0.2.4.tar.gz) |
+| RISC-V (64-bit) | [bloom-riscv64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-riscv64-fork-0.2.4.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-x86_64-fork-0.2.4.tar.gz) |
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
-Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.3.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
+Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.4.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
 
 ## Build and verification
 
 [GitHub Actions](.github/workflows/build.yml) compares all six packages with the [reference hashes](ui/reference-sha256.txt) and tests both languages in Chrome. Each architecture is checked for login, language switching, navigation, update settings and all 256 dashboard resources. Publication requires a separate tag and all checks to pass. [Prepare a release](ui/README.en.md).
 
 Two virtual routers running OpenWrt 24.10.2 (x86-64 and ARM64) test the upgrade from 0.2.3, backup recovery, reboot and uninstall. A LAN client sends HTTP, UDP and DNS traffic to an isolated test network. The test records delivery at both the simulated provider and the local VLESS server. It checks IPv6 blocking, DNS changes, loss of the VPN server and Kill Switch during a reboot or service stop. Physical routers and external VPN providers are outside the scope of these tests.
+
+During the [switching test](ui/README.en.md#stress), the client keeps sending requests while the router changes VPN servers, DNS and rules. The test takes the WAN link down and checks that the tunnel recovers when the router gets a new IP address. For a longer run, you can set the test duration and outage length independently.
 
 ## Upstream project and licenses
 

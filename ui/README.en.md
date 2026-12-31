@@ -48,7 +48,11 @@ The tests launch Bloom with temporary settings and a random password in a loopba
 <a id="bootstrap"></a>
 ### Startup DNS for a VPN server hostname
 
-When client DNS travels through the VPN, Bloom may need the server address before the tunnel can carry DNS queries. For a fixed IP, a local DNS record may suffice. For a dynamic hostname, OpenWrt supports [an optional startup lookup](openwrt/bootstrap). No external resolver is built in.
+When client DNS travels through the VPN, Bloom may need the server address before the tunnel can carry DNS queries. If the server has a fixed IP, you can add its address and hostname to the router’s `/etc/hosts`. Update this entry manually if the address changes.
+
+**What the ISP can see before the VPN connects.** In OpenWrt 24.10.2 tests, manually selecting and connecting to a server still triggered AAAA queries to the ISP’s DNS resolver when we had entered only an IPv4 address in the dashboard. The router was looking up the VPN server’s IPv6 address. With an entry in `/etc/hosts`, we observed no external lookups for that hostname on x86-64 or ARM64. This observation concerns the VPN server hostname before the tunnel is up.
+
+For a dynamic hostname, OpenWrt supports [an optional startup lookup](openwrt/bootstrap). No external resolver is built in.
 
 To enable it over SSH, create `/etc/bloom/bootstrap-dns` with a single line. Replace both example values with the lowercase server hostname and the IPv4 address of a trusted DNS resolver reachable before the VPN connects.
 
@@ -89,6 +93,58 @@ Use `--startup` to run the [clean install checks](tests/startup.py) in a separat
 
 To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests/fixtures.py](tests/fixtures.py). Use verified hashes for the x86-64 and ARM64 archives, installer and manifest of an existing release.
 
+<a id="udp"></a>
+
+### UDP after manually disconnecting the VPN
+
+An app could stop receiving replies if it opened a UDP socket while the VPN was on and kept using it after disconnecting. OpenWrt could retain a connection tracking entry without WAN address translation for that flow.
+
+In 0.2.4 the [Bloom script](openwrt/nft) separates the IPv4 UDP flows intercepted from the LAN. The `udp_zone` chain runs at priority `raw + 5` and sets conntrack zone `0xb101` (45313) for the original direction. It mirrors the traffic exclusions from the interception rules. After the VPN disconnects, the router can create a new entry with address translation for the same port. Bloom leaves the system connection table intact.
+
+If you use custom conntrack zones, check that 45313 is free. Bloom skips this change if `ct original zone set` is unavailable or the rule format is unfamiliar. It leaves existing entries unchanged and does not apply to Entware.
+
+<a id="wan-udp"></a>
+### When an app stops receiving replies after a WAN address change
+
+After an outage, the router may get a different WAN address. In tests on 0.2.3 and 0.2.4, new connections worked through the VPN while three existing UDP ports received no replies for the rest of the observation period, about 7.5 minutes under continuous traffic. The test recorded no direct delivery of those requests outside the VPN.
+
+1. Wait for your internet connection to return. Keep the VPN on.
+2. Open **Servers** on a computer and click the highlighted row for the active server. On a phone, tap the server name at the top of the dashboard, then tap the highlighted row. If **Auto-select** is on, select **Auto-select** again.
+3. Wait for the VPN to reconnect and try the app again. A new session may briefly interrupt other connections.
+
+To avoid interrupting other connections, try restarting just the app. In tests on x86-64 and ARM64, requests from new local ports received replies immediately. Reopening the same ports immediately did not help.
+
+<a id="stress"></a>
+### Server switching and WAN recovery
+
+The [stress test](tests/stress.py) switches between two local VLESS servers, changes DNS and alternates between blocking the test address and routing it through the VPN. The test verifies which server received the request. The client continues sending HTTP, UDP and DNS traffic during transitions. About halfway through the test, the router loses WAN connectivity and gets a new IP address when the link returns. The VPN must recover without a connect command.
+
+The test verifies direct delivery for all 11 IPv4 and IPv6 probes before connecting and after manually disconnecting the VPN. This distinguishes IPv6 blocking from a broken test network. While the VPN is on, any direct delivery of a tagged request fails the test, even if the response is lost.
+
+The client also keeps three IPv4 sockets open for UDP, UDP/443 and external DNS over UDP/53. Traffic must use the VPN before the manual disconnect. Afterwards replies must reach the same ports directly.
+
+GitHub Actions runs a short check on both architectures. For a longer run, prepare the images first, then run each command from the `ui` directory in a separate terminal.
+
+```sh
+sh tests/router.sh --stress 12600 --outage 1200
+BLOOM_TEST_ARCH=aarch64 sh tests/router.sh --stress 12600 --outage 1200
+```
+
+Both arguments are in seconds. These commands specify 3.5 hours of observation, including 20 minutes without WAN access. Setup time and the remainder of the last cycle add to the runtime. CI uses 180 and 30 seconds respectively.
+
+<a id="ports"></a>
+### Diagnosing a port conflict
+
+When Bloom reports `Address in use`, the test VM captures two snapshots about two seconds apart. The job log shows TCP and UDP listeners, their owners and whether the Bloom table and routing rule are present. A conflict fails the test even if the VPN recovers.
+
+On a physical OpenWrt router, diagnostics are opt-in. Copy [port-watch.sh](tests/port-watch.sh) to `/tmp` and run the following over SSH as root before reproducing the issue.
+
+```sh
+sh /tmp/port-watch.sh watch
+```
+
+The command waits for the first conflict. To inspect the current state once, run `sh /tmp/port-watch.sh snapshot`. Press Ctrl+C to stop waiting. The script leaves settings unchanged and sends no reports over the network. Review program names and port numbers before sharing the output.
+
 ## Versioning and publication
 
 1. Set [VERSION](../VERSION) without a prefix, for example `0.2.4`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
@@ -96,6 +152,8 @@ To change the upgrade baseline, update `PREVIOUS` and `PREVIOUS_FILES` in [tests
 3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.4`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
 
 The built-in updater compares versions using `vX.Y.Z` tags. The installer also recognizes the legacy `bloom-v0.1.0` tag. Run the new `install.sh` once to migrate from that release to fork updates.
+
+To include release notes in Russian and English on GitHub, add `ui/releases/<version>.md` as in [0.2.4](releases/0.2.4.md). If the file is absent, the workflow uses the standard installation text.
 
 The tag must point to the current tip of `main`. The workflow rejects downgrades and does not overwrite existing releases. Only the publish job receives `contents: write`.
 

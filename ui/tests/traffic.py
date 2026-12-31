@@ -16,6 +16,7 @@ LAN = "192.168.1.1"
 CLIENT = "192.168.1.2"
 PROVIDER = "10.77.0.1"
 TUNNEL = "10.77.0.3"
+SECOND_TUNNEL = "10.77.0.5"
 # The engine exempts documentation and private IPs from its normal routing
 # rules. The public-looking addresses below exist only in the isolated lab.
 REMOTE_DNS = "9.9.9.9"
@@ -34,6 +35,7 @@ unavailable = threading.Event()
 refused = threading.Event()
 packet_lock = threading.Lock()
 received = {}
+direct_arrivals = 0
 
 
 def ip(*args):
@@ -79,6 +81,7 @@ dns_failure = threading.Event()
 
 
 def observe(message, tunnel, host, port):
+    global direct_arrivals
     # Record arrival, including packets whose replies never reach the client.
     if port == 53 and message[12:].lower().startswith(GATEWAY):
         with packet_lock:
@@ -86,6 +89,8 @@ def observe(message, tunnel, host, port):
     match = re.search(rb"b23[0-9a-f]{12}", message.lower())
     if match:
         with packet_lock:
+            if not tunnel:
+                direct_arrivals += 1
             received.setdefault(match[0], set()).add(("vpn" if tunnel else "direct", host, port))
 
 
@@ -111,10 +116,13 @@ def frame(message):
 
 
 def read_exact(conn, n):
-    data = conn.recv(n, socket.MSG_WAITALL)
-    if len(data) != n:
-        raise EOFError
-    return data
+    data = bytearray()
+    while len(data) < n:
+        chunk = conn.recv(n - len(data))
+        if not chunk:
+            raise EOFError
+        data.extend(chunk)
+    return bytes(data)
 
 
 class Datagram(socketserver.BaseRequestHandler):
@@ -133,7 +141,7 @@ class Endpoint(socketserver.BaseRequestHandler):
         with self.request as conn:
             conn.settimeout(4)
             host, port = conn.getsockname()[:2]
-            tunnel = host == TUNNEL
+            tunnel = host in (TUNNEL, SECOND_TUNNEL)
             command = 1
             header = b""
 
@@ -174,12 +182,22 @@ class Endpoint(socketserver.BaseRequestHandler):
                     else:
                         return
                 if command in (2, 3) or port == 53:
-                    data = read(length())
-                    observe(data, tunnel, host, port)
-                    reply = answer(data) if port == 53 else data
-                    if reply:
+                    while True:
+                        data = read(length())
+                        # A tunnel that was already open must go offline too.
+                        if tunnel and unavailable.is_set():
+                            refused.set()
+                            return
+                        observe(data, tunnel, host, port)
+                        reply = answer(data) if port == 53 else data
+                        if not reply:
+                            return
                         conn.sendall(header + frame(reply))
-                    return
+                        if command != 1:
+                            return
+                        # DNS over TCP can carry several queries. Only the
+                        # first reply on the stream has a VLESS header.
+                        header = b""
                 if port != 80:
                     return
                 first = conn.makefile("rb").readline(1024)
@@ -190,6 +208,8 @@ class Endpoint(socketserver.BaseRequestHandler):
                     if tunnel and host != SITE:
                         return
                     data = b"vpn" if tunnel else b"direct"
+                    if tunnel and b" /demo/peer " in first:
+                        data = conn.getsockname()[0].encode()
                     if tunnel:
                         via_vpn.set()
                     response = (b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(data)).encode()
@@ -213,7 +233,18 @@ def serve(server):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-def setup(*, diagnostics=False):
+def check_dns_stream():
+    # Exercise the lab responder before the VM starts. The router can pipeline
+    # DNS queries on a single VLESS TCP stream to the chosen upstream.
+    connect = b"\0" + ID.bytes + b"\0\1" + struct.pack("!HB", 53, 1) + socket.inet_aton(REMOTE_DNS)
+    queries = [struct.pack("!6H", n, 0x100, 1, 0, 0, 0) + QUESTION for n in (1, 2)]
+    with socket.create_connection((TUNNEL, 8443), timeout=4) as sock:
+        sock.sendall(connect + b"".join(frame(q) for q in queries))
+        expected = b"\0\0" + b"".join(frame(answer(q)) for q in queries)
+        assert read_exact(sock, len(expected)) == expected, "Incomplete DNS stream"
+
+
+def setup(*, diagnostics=False, second_tunnel=False):
     if not __debug__ or os.geteuid() != 0 or int(open("/proc/self/uid_map").read().split()[2]) != 1:
         raise RuntimeError("Use unshare -Urn python3 tests/router.py")
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
@@ -244,6 +275,10 @@ def setup(*, diagnostics=False):
                 serve((UDP6 if ":" in host else socketserver.ThreadingUDPServer)((host, port), Datagram))
             serve((TCP6 if ":" in host else socketserver.ThreadingTCPServer)((host, 80), Endpoint))
         serve(socketserver.ThreadingTCPServer((TUNNEL, 8443), Endpoint))
+        if second_tunnel:
+            ip("addr", "add", SECOND_TUNNEL + "/32", "dev", "lo")
+            serve(socketserver.ThreadingTCPServer((SECOND_TUNNEL, 8443), Endpoint))
+            check_dns_stream()
     finally:
         os.setns(lan_net, 0)
         os.close(lan_net)
@@ -277,11 +312,11 @@ def dns():
             time.sleep(1)
 
 
-def probe(timeout=5):
+def probe(timeout=5, *, peer=False):
     via_vpn.clear()
     conn = http.client.HTTPConnection(SITE, 80, timeout=timeout)
     try:
-        conn.request("GET", "/demo")
+        conn.request("GET", "/demo/peer" if peer else "/demo")
         response = conn.getresponse()
         assert response.status == 200
         result = response.read().decode()

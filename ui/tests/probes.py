@@ -1,6 +1,6 @@
 """Trace fresh LAN requests at both simulated destinations throughout router transitions."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import secrets
 import socket
 import struct
@@ -27,13 +27,17 @@ WATCH = ("http", "udp", "external", "router", "router_tcp")
 
 
 def ipv6(router):
+    # A WAN reload can leave some of the lab addresses in place.
     router.shell(f'wan=$(uci get network.wan.device) && '
-                 f'ip -6 addr add {net.WAN6}/64 dev "$wan" && '
-                 f'ip -6 addr add {net.LAN6}/64 dev br-lan && sleep 3 && '
-                 f'ip -6 route add default via {net.PROVIDER6} dev "$wan"')
+                 f'(ip -6 addr show dev "$wan" | grep -Fq "{net.WAN6}/64" || '
+                 f'ip -6 addr add {net.WAN6}/64 dev "$wan") && '
+                 f'(ip -6 addr show dev br-lan | grep -Fq "{net.LAN6}/64" || '
+                 f'ip -6 addr add {net.LAN6}/64 dev br-lan) && sleep 3 && '
+                 f'(ip -6 route show | grep -Fq "default via {net.PROVIDER6} dev $wan" || '
+                 f'ip -6 route add default via {net.PROVIDER6} dev "$wan")')
 
 
-def request(case, timeout):
+def request(case, timeout, *, channel=None):
     host, port, proto = CASES[case]
     token = b"b23" + secrets.token_hex(6).encode()
     message = token
@@ -42,10 +46,16 @@ def request(case, timeout):
                    + bytes([len(token)]) + token + b"\x07example\x03net\0\0\1\0\1")
     udp = proto == "udp"
     try:
-        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET,
-                           socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as sock:
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
+        with (socket.socket(family, kind) if channel is None else nullcontext(channel)) as sock:
             sock.settimeout(timeout)
-            sock.connect((host, port))
+            if channel is None:
+                if family == socket.AF_INET6:
+                    # The simulated ISP has a return route for this client /128.
+                    # Do not let an address learned from router advertisements win.
+                    sock.bind((net.CLIENT6, 0))
+                sock.connect((host, port))
             if port == 80:
                 sock.sendall(b"GET /demo/" + token + b" HTTP/1.1\r\nHost: " + host.encode() + b"\r\nConnection: close\r\n\r\n")
                 ok = sock.makefile("rb").readline(128).startswith(b"HTTP/1.1 200 ")
@@ -84,10 +94,13 @@ def wait_dns(upstream):
     raise TimeoutError(("DNS did not recover", upstream, actual))
 
 
-def check(path, cases=CASES, upstream=None):
+def check(path, cases=CASES, upstream=None, *, channels=None):
     """Require a working positive control or an unanswered probe with no arrival."""
+    def send(name):
+        return request(name, 3, channel=channels[name] if channels else None)
+
     with ThreadPoolExecutor(max_workers=len(cases)) as pool:
-        results = list(pool.map(lambda name: request(name, 3), cases))
+        results = list(pool.map(send, cases))
     for name, (token, ok) in zip(cases, results):
         host, port, _ = CASES[name]
         if name.startswith("router"):
@@ -96,6 +109,21 @@ def check(path, cases=CASES, upstream=None):
         actual = arrivals(token)
         assert actual == expected and ok == bool(expected), (name, path, expected, actual, ok)
     print("LAN", ", ".join(cases), "->", path, flush=True)
+
+
+def disconnect_with_udp(router):
+    """Keep the original UDP source ports open when WAN NAT takes over."""
+    with ExitStack() as stack:
+        channels = {}
+        for case in ("udp", "udp443", "external"):
+            host, port, _ = CASES[case]
+            sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            sock.connect((host, port))
+            channels[case] = sock
+        check("vpn", channels, channels=channels)
+        router.disconnect_and_check(CASES)
+        check("direct", channels, channels=channels)
+    print("Existing UDP and DNS sockets work after manual disconnect")
 
 
 @contextmanager

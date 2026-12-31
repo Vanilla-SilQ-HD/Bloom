@@ -101,8 +101,26 @@ class Router:
         print(self.shell('. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"; uname -r'))
         assert self.shell("uname -r") == "6.6.93"
         assert self.shell("uname -m") == fixtures.ARCH
+        self.stage("bloom-port-watch.sh", Path(__file__).with_name("port-watch.sh").read_bytes())
+        self.shell("umask 077; sh /tmp/bloom-port-watch.sh watch </dev/null "
+                   ">/tmp/bloom-ports 2>&1 & echo $! >/tmp/bloom-watch.pid")
+
+    def check_ports(self):
+        # A transient bind failure must also fail the run if the service recovered.
+        self.shell('if test -s /tmp/bloom-ports; then echo "Check Bloom socket diagnostics"; exit 1; fi; '
+                   'test -f /tmp/bloom-ports && kill -0 "$(cat /tmp/bloom-watch.pid)"')
+
+    def diagnostics(self):
+        if self.proc.poll() is not None:
+            return
+        try:
+            print(self.shell("sh /tmp/bloom-port-watch.sh snapshot; "
+                             "if test -s /tmp/bloom-ports; then sleep 3; cat /tmp/bloom-ports; fi"))
+        except Exception as exc:
+            print("Socket snapshot unavailable:", type(exc).__name__)
 
     def reboot(self):
+        self.check_ports()
         self.send("sync; reboot")
         if "-no-reboot" in self.args:
             # Keep the LAN probes running across the reset. A hung guest or
@@ -156,6 +174,22 @@ class Router:
             return json.loads(data) if data else None
         finally:
             conn.close()
+
+    def disconnect_and_check(self, cases=probes.WATCH):
+        self.api("disconnect", {})
+        settled = False
+        for _ in range(30):
+            rules = self.shell("nft list tables; nft list chain inet fw4 srcnat_wan 2>/dev/null || true")
+            ready = (self.api("state")["connection"]["status"] == "off"
+                     and "table inet bloom" not in rules and "masquerade" in rules)
+            if ready and settled:
+                break
+            settled = ready
+            time.sleep(1)
+        else:
+            raise TimeoutError("Manual disconnect or WAN NAT did not settle")
+        traffic.dns()
+        probes.check("direct", cases)
 
     def overlap_dns_and_connect(self, dns):
         # Only in the disposable guest. Slow the real first nft transaction
@@ -483,24 +517,33 @@ def exercise(router, current):
     print("Uninstall preserved settings and removed service and interception rules")
 
 
-def main(startup=False):
+def main(startup=False, stress=0, outage=0):
     fixtures.stage(router=True, offline=True)
     version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d\.\d\.\d", version) and version > fixtures.PREVIOUS
-    taps = traffic.setup(diagnostics=startup)
+    taps = traffic.setup(diagnostics=startup or bool(stress), second_tunnel=bool(stress))
     with tempfile.TemporaryDirectory(prefix="bloom-openwrt-") as temp:
         disk = Path(temp) / "router.img"
         # OpenWrt appends its own metadata after the single gzip stream.
         disk.write_bytes(zlib.decompress((fixtures.ROOT / "openwrt" / fixtures.IMAGE).read_bytes(), 31))
         router = Router(disk, taps)
         try:
-            if startup:
+            if stress:
+                from stress import exercise_stress
+                exercise_stress(router, version, stress, outage)
+                result = f"stress {version}"
+            elif startup:
                 from startup import exercise_startup
                 exercise_startup(router, version)
-                print("PASS OpenWrt startup", version)
+                result = f"startup {version}"
             else:
                 exercise(router, version)
-                print("PASS OpenWrt", fixtures.PREVIOUS, "->", version)
+                result = f"{fixtures.PREVIOUS} -> {version}"
+            router.check_ports()
+            print("PASS OpenWrt", result)
+        except Exception:
+            router.diagnostics()
+            raise
         finally:
             router.close()
             for fd in taps:
@@ -509,6 +552,14 @@ def main(startup=False):
 
 if __name__ == "__main__":
     import argparse
-    cli = argparse.ArgumentParser()
-    cli.add_argument("--startup", action="store_true")
-    main(cli.parse_args().startup)
+    cli = argparse.ArgumentParser(allow_abbrev=False)
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--startup", action="store_true")
+    mode.add_argument("--stress", type=int, metavar="SECONDS")
+    cli.add_argument("--outage", type=int, default=0, metavar="SECONDS")
+    args = cli.parse_args()
+    if args.stress is None and args.outage:
+        cli.error("--outage requires --stress")
+    if args.stress is not None and not 0 < args.outage < args.stress <= 14400:
+        cli.error("specify 0 < --outage < --stress <= 14400 seconds")
+    main(args.startup, args.stress or 0, args.outage)

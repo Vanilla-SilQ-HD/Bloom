@@ -37,17 +37,6 @@ def exercise_startup(router, version):
             time.sleep(2)
         raise TimeoutError(("VPN check did not change", expected, sample))
 
-    def off():
-        api("disconnect", {})
-        for _ in range(30):
-            if api("state")["connection"]["status"] == "off" and "table inet bloom" not in shell("nft list tables"):
-                break
-            time.sleep(1)
-        else:
-            raise TimeoutError("Manual disconnect")
-        traffic.dns()
-        probes.check("direct", probes.WATCH)
-
     select(traffic.TUNNEL)
     for i in range(2):
         assert api("connect", {"force": True})["connection"]["status"] == "on"
@@ -56,7 +45,7 @@ def exercise_startup(router, version):
             shell("nft list chain inet bloom dns_guard")
             time.sleep(3)
         if i == 0:
-            off()
+            router.disconnect_and_check()
 
     wait_probe(True, api("state")["connection"]["since"])
     with probes.protected("VPN health and recovery"):
@@ -79,7 +68,7 @@ def exercise_startup(router, version):
         shell("for i in $(seq 1 40); do ip route get 10.77.0.1 | grep -q 'src 10.77.0.4' && exit 0; "
               "sleep 1; done; exit 1")
         connected()
-    off()
+    router.disconnect_and_check()
 
     # Start with an IP known only to the running guest. /tmp is empty on reboot.
     # .test is a local zone. Only the explicit bootstrap resolver knows gateway.test.
@@ -124,7 +113,7 @@ def exercise_startup(router, version):
         shell("/etc/init.d/bloom start")
         router.login(version, "")
         connected()
-    off()
+    router.disconnect_and_check()
     router.stop_service()
     traffic.bootstrap_queries.clear()
     shell(f"/etc/init.d/bloom start && test ! -f {record}")

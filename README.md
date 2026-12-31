@@ -22,11 +22,16 @@ Bloom позволяет управлять VPN на роутере из бра�
 - Названия встроенных профилей, сообщения диагностики и описания списков учитывают язык панели. Названия пользовательских профилей сохраняются.
 - В 0.2.1 уточнили ещё 12 формулировок на обоих языках. Например, подсказка о блокировке прямого доступа теперь различает сбой VPN и ручное отключение. Диагностика учитывает, включён ли VPN, когда показывает ответ DNS.
 
-## Статус VPN и запуск по имени в 0.2.4
+## Что изменилось в 0.2.4
 
 - **VPN включён** означает, что служба запущена. Панель показывает **Подключено** и внешний IP только после успешной проверки доступа через текущий туннель. Если проверка не удалась, появится **Сбой проверки VPN**. Кнопка отключения остаётся доступной.
 - Пока панель открыта, она читает результаты встроенной диагностики примерно каждые 15 секунд. Проверка выполняется самим роутером по своему расписанию. Результаты старше 90 секунд и полученные до начала подключения считаются устаревшими. Краткий сбой между проверками может остаться незамеченным.
 - Если после перезагрузки OpenWrt для запуска туннеля нужно разрешить имя самого VPN-сервера, можно [указать отдельный DNS на время запуска](ui/README.md#bootstrap). По умолчанию эта функция отключена. Она предназначена для подписки с одним сервером и требует настройки по SSH. Резолвер увидит имя сервера. Правила DNS для клиентских запросов сохраняются.
+- После ручного отключения VPN на OpenWrt приложения снова могут получать ответы на том же UDP-порту. Исправление касается IPv4, в том числе запросов к внешнему DNS. Оно действует для новых потоков при [поддержке зон conntrack](ui/README.md#udp).
+
+**Если после смены адреса WAN приложение не отвечает**, хотя новые соединения уже работают, [повторно выберите активную строку в разделе «Серверы»](ui/README.md#wan-udp). VPN отключать не нужно.
+
+При ошибке `Address in use` на OpenWrt можно [включить диагностику портов](ui/README.md#ports) перед повторной попыткой. Она покажет, какие процессы слушают порты в момент ошибки и через две секунды. На физическом роутере скрипт запускается вручную.
 
 ## Защита сети на OpenWrt в 0.2.3
 
@@ -57,7 +62,7 @@ Bloom позволяет управлять VPN на роутере из бра�
 
 ## Установка и обновление форка
 
-Текущая версия в [VERSION](VERSION) основана на Bloom Router **0.1.1**. Ниже для ручной установки приведены файлы [Bloom 0.2.3](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.3). Команды онлайн-установки загружают последний стабильный выпуск.
+Версия из [VERSION](VERSION) основана на Bloom Router **0.1.1**. Для ручной установки ниже указаны файлы [Bloom 0.2.4](https://github.com/Vanilla-SilQ-HD/Bloom/releases/tag/v0.2.4). Если выпуск ещё не опубликован, используйте [последний стабильный выпуск](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest). Онлайн-установщик выбирает его автоматически.
 
 Сохраните резервную копию настроек и подключитесь к роутеру по SSH с правами root. Команды ниже скачивают [установщик последнего стабильного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases/latest/download/install.sh) и проверяют совместимость без установки.
 
@@ -73,7 +78,7 @@ sh /tmp/bloom-install.sh --dry-run
 sh /tmp/bloom-install.sh
 ```
 
-- Для установки конкретного выпуска добавьте `--version 0.2.3` к обеим командам `sh`.
+- Для установки конкретного выпуска добавьте `--version 0.2.4` к обеим командам `sh`.
 - Версия последней установки форка хранится в `/usr/share/bloom/fork-version` на OpenWrt и `/opt/share/bloom/fork-version` на Entware.
 - Чтобы удалить Bloom с сохранением настроек, выполните `sh /tmp/bloom-install.sh --uninstall`, пока скрипт доступен.
 
@@ -81,26 +86,28 @@ sh /tmp/bloom-install.sh
 
 ## Выбор архива вручную
 
-Для **Bloom 0.2.3** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
+Для **Bloom 0.2.4** скачайте [install.sh](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/install.sh), [SHA256SUMS](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/SHA256SUMS) и один архив из таблицы. Для другой версии возьмите все три файла из [одного выпуска](https://github.com/Vanilla-SilQ-HD/Bloom/releases). Форк поставляется в формате `.tar.gz`.
 
 | Процессор | Архив |
 | --- | --- |
-| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-aarch64-fork-0.2.3.tar.gz) |
-| ARMv7, 32 бита | [bloom-armv7-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-armv7-fork-0.2.3.tar.gz) |
-| MIPS, big-endian | [bloom-mips-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-mips-fork-0.2.3.tar.gz) |
-| MIPS, little-endian | [bloom-mipsel-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-mipsel-fork-0.2.3.tar.gz) |
-| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-riscv64-fork-0.2.3.tar.gz) |
-| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.3.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.3/bloom-x86_64-fork-0.2.3.tar.gz) |
+| ARM64 / AArch64 | [bloom-aarch64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-aarch64-fork-0.2.4.tar.gz) |
+| ARMv7, 32 бита | [bloom-armv7-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-armv7-fork-0.2.4.tar.gz) |
+| MIPS, big-endian | [bloom-mips-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-mips-fork-0.2.4.tar.gz) |
+| MIPS, little-endian | [bloom-mipsel-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-mipsel-fork-0.2.4.tar.gz) |
+| RISC-V, 64 бита | [bloom-riscv64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-riscv64-fork-0.2.4.tar.gz) |
+| x86-64 / AMD64 | [bloom-x86_64-fork-0.2.4.tar.gz](https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v0.2.4/bloom-x86_64-fork-0.2.4.tar.gz) |
 
 **Для MIPS** уточните порядок байтов по документации прошивки. В диагностике обе версии могут отображаться как `mips`.
 
-Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.3.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
+Скопируйте все три файла в одну папку на роутере. Из этой папки выполните `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.4.tar.gz`, подставив имя своего архива. После проверки повторите команду без `--dry-run`. Установщик сверяет SHA-256 архива и его архитектуру. Для проверки полного комплекта на компьютере используйте `sha256sum -c SHA256SUMS`.
 
 ## Сборка и проверка
 
 [GitHub Actions](.github/workflows/build.yml) сверяет шесть пакетов с [эталонными суммами](ui/reference-sha256.txt) и проверяет обе версии панели в Chrome. На каждой архитектуре проверяются вход, смена языка, навигация, настройки обновлений и все 256 ресурсов панели. Для публикации нужны отдельный тег и успешное завершение всех проверок. [Как подготовить выпуск](ui/README.md).
 
 Два виртуальных роутера с OpenWrt 24.10.2 (x86-64 и ARM64) проверяют обновление с 0.2.3, восстановление из копии, перезагрузку и удаление. В изолированной сети клиент отправляет запросы HTTP, UDP и DNS. Стенд фиксирует доставку на стороне провайдера и на локальном сервере VLESS. Проверки охватывают блокировку IPv6, смену DNS, отказ VPN-сервера и работу Kill Switch при перезагрузке и остановке службы. Физические роутеры и внешние VPN-провайдеры в этих проверках не участвуют.
+
+В [тесте переключений](ui/README.md#stress) клиент продолжает отправлять запросы, пока роутер меняет VPN-сервер, DNS и правила. После отключения WAN стенд возвращает связь с другим IP-адресом и проверяет восстановление туннеля. Для длительного прогона время работы и отключения можно задать отдельно.
 
 ## Оригинальный проект и лицензии
 
