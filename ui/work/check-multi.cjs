@@ -96,7 +96,7 @@ async function checkVpnHealth(){
  };
  vm.runInNewContext(network+';this.health=vpnHealth',sandbox,{timeout:1000});
  const h=sandbox.health;
- const keys=['retry','checking','confirmed','main','reserve','both','local','waiting','delayed','noBackup',
+ const keys=['retry','stillOn','checking','confirmed','main','reserve','both','local','waiting','delayed','noBackup',
      'no_wan','isp_down','whitelist','direct_broken','vpn_server_down','vpn_broken','vpn_cut','intercept_failed','ok','other'];
  assert.equal(keys.length,decode(network).length);
  for(const code of keys){
@@ -165,6 +165,51 @@ async function checkVpnHealth(){
     store.state={connection:{status:'on'},warnings:[]};
  }
  assert.equal(attempts,2);
+ const live={subscriptionId:'sub',serverKey:'one',status:'on',since:203000};
+ const off={status:'off'};
+ const starting={...live,status:'connecting',since:null};
+ async function stop(before,first,fresh,latest,expected,valid=true){
+    store.state={connection:before};
+    let sent=0,active=true;
+    sandbox.__api.api.disconnect=async()=>({connection:++sent===1?first:off});
+    sandbox.__api.api.state=async()=>{
+        store.state={connection:latest};
+        active=valid;
+        return {connection:fresh};
+    };
+    const result=await h.disconnect(()=>active);
+    assert.equal(sent,expected);
+    if(expected===2||first===off)assert.equal(result.connection.status,'off');
+ }
+ await stop(live,off,off,off,1);
+ await stop(starting,live,live,starting,2);
+ await stop(starting,live,live,live,2);
+ await stop(starting,live,live,live,1,false);
+ await stop(live,live,live,starting,1);
+ for(const change of [{since:204000},{serverKey:'two'},{subscriptionId:'other'},off]){
+    const different={...live,...change};
+    await stop(starting,live,different,live,1);
+    await stop(starting,live,live,different,1);
+    await stop(different,live,live,live,1);
+ }
+ for(const [initial,connected,expected] of [
+    [off,live,2],[{...live,since:202000},live,2],
+    [off,{...live,since:204000},1],[off,{...live,serverKey:'two'},1],
+    [off,{...live,subscriptionId:'other'},1],[{...live,serverKey:'two'},live,1]
+ ]){
+    store.state={connection:initial};
+    let sent=0;
+    const request=h.connect(false);
+    sandbox.__api.api.disconnect=async()=>{
+        resolveRequest({connection:connected});
+        await request;
+        return {connection:++sent===1?live:off};
+    };
+    sandbox.__api.api.state=async()=>({connection:live});
+    const result=await h.disconnect(()=>true);
+    assert.equal(sent,expected);
+    assert.equal(result.connection.status,expected===2?'off':'on');
+ }
  start('two');
  await answer(true);
  for(const [vpn,at,cut,expected] of [[true,204000,false,0],[null,202000,false,0],

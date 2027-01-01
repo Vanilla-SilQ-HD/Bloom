@@ -29,10 +29,14 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   let reconnects = 0;
   let release;
   let disconnected = false;
+  let stops = 0, conflict = '';
   await page.route(origin+'/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     switch(path) {
-      case '/api/state': return route.fulfill({json:state});
+      case '/api/state': {
+        if(conflict==='changed'&&stops===1)state.connection.since++;
+        return route.fulfill({json:state});
+      }
       case '/api/subscriptions/lab/servers': return route.fulfill({json:{servers:[server],auto:false,selectedKey:'demo'}});
       case '/api/netprobe': return route.fulfill({json:noResult?{}:{last:sample && {sample,verdict:sample.vpn?'ok':'direct_broken'},events}});
       case '/api/settings':
@@ -47,6 +51,7 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
         assert.deepEqual(route.request().postDataJSON(),{});
         reconnects++;
         await new Promise(resolve=>{release=resolve});
+        if(conflict==='fast')state.connection.status='on';
         state.connection.since=state.now;
         state.dnsNow='9.9.9.9';
         state.dnsActive=null;
@@ -54,6 +59,16 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
       case '/api/disconnect':
         assert.equal(route.request().method(),'POST');
         disconnected = true;
+        stops++;
+        if(conflict==='fast'&&stops===1){
+          const connecting=page.waitForResponse(r=>r.url()===origin+'/api/connect');
+          release();
+          await (await connecting).finished();
+        }
+        if(conflict&&(stops===1||conflict==='stuck')){
+          state.connection={...state.connection,status:'on',since:state.now};
+          return route.fulfill({json:state});
+        }
         return route.fulfill({json:{...state, connection:{status:'off'}}});
       default: return route.fallback();
     }
@@ -226,5 +241,30 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
   await checkPhones();
   await Promise.all([page.waitForResponse(r=>r.url()===origin+'/api/disconnect'),page.locator('.orb__btn').click()]);
   assert(disconnected,'the switch must disconnect a running but unreachable tunnel');
+  const btn=page.locator('.orb__btn');
+  const offLabel=ru?'Подключить':'Connect';
+  const onLabel=ru?'Отключить':'Disconnect';
+  await page.locator('.orb__btn[aria-label="'+offLabel+'"]:enabled').waitFor();
+  assert.equal(stops,1);
+  state.warnings=[];
+  for(conflict of ['startup','changed','stuck','fast']){
+    stops=0;
+    state.connection={...state.connection,status:conflict==='fast'?'off':'connecting',since:null};
+    await page.reload();
+    if(conflict==='fast'){
+      await page.locator('.orb__btn[aria-label="'+offLabel+'"]:enabled').waitFor();
+      await Promise.all([page.waitForRequest(r=>r.url()===origin+'/api/connect'),btn.click()]);
+    }
+    await page.locator('.orb__btn[aria-label="'+onLabel+'"]:enabled').waitFor();
+    await btn.click();
+    if(conflict==='startup'||conflict==='fast'){
+      await page.locator('.orb__btn[aria-label="'+offLabel+'"]:enabled').waitFor();
+    }else{
+      await show('.toast.is-warn',ru?'Отключение не подтверждено':'Disconnect not confirmed');
+      assert.equal(await btn.getAttribute('aria-label'),onLabel);
+    }
+    assert.equal(stops,conflict==='changed'?1:2);
+  }
+  console.log(lang,'Manual off during startup, newer session, retry limit and rapid connect/stop OK');
   console.log(lang,'VPN reachability and disconnect OK');
 };

@@ -8,6 +8,7 @@ const vpnHealth=(()=>{
     // Keep the new messages together. The original en.json slot is full.
     const messages={
         retry:['Переподключить','Reconnect'],
+        stillOn:['Отключение не подтверждено. Проверьте состояние VPN.','Disconnect not confirmed. Check the VPN status.'],
         checking:['Проверяем доступ…','Checking access…'],
         confirmed:['Подключено','Connected'],
         main:['Основной DNS','Primary DNS'],
@@ -72,6 +73,38 @@ const vpnHealth=(()=>{
         return word('main')+' · '+show(current);
     }
 
+    // Keep the result of a local start for a simultaneous manual stop.
+    // The dashboard may still show the previous session or an idle state.
+    let starting;
+    async function connect(force){
+        const job=starting={};
+        try{
+            const result=await __api.api.connect(force);
+            job.connection=result?.connection;
+            return result;
+        }finally{
+            if(starting===job)starting=null;
+        }
+    }
+
+    // At startup the daemon can finish connecting while handling Disconnect.
+    // Only retry a confirmed conflict on the very same VPN session.
+    async function disconnect(current){
+        const api=__api.api,requested=store.state.connection,job=starting;
+        const reply=await api.disconnect(),c=reply?.connection;
+        if(!current()||c?.status!=='on'||!c.since||!c.subscriptionId||!c.serverKey)return reply;
+        const target=d=>d?.subscriptionId===c.subscriptionId&&d.serverKey===c.serverKey;
+        const same=d=>target(d)&&d.status==='on'&&d.since===c.since;
+        const pending=d=>target(d)&&(d.status==='connecting'||d.status==='reconnecting');
+        const fresh=await api.state();
+        if(!current())return fresh;
+        const latest=store.state.connection;
+        const local=same(job?.connection)&&(requested?.status==='off'||target(requested));
+        if((local||same(requested)||pending(requested))&&same(fresh?.connection)&&
+           (latest===requested||same(latest)||pending(requested)&&pending(latest)))return api.disconnect();
+        return fresh;
+    }
+
     async function reconnect(){
         if(store.pending||store.state?.connection?.status!=='on')return;
         const session=store.session;
@@ -79,7 +112,7 @@ const vpnHealth=(()=>{
         emit('state',store.state);
         const current=()=>store.pending==='reconnecting'&&session===store.session&&store.state;
         try{
-            const next=await __api.api.connect(false);
+            const next=await connect(false);
             if(current()&&store.state.connection?.status!=='off'){
                 store.pending=null;
                 __model.setState(next);
@@ -99,7 +132,8 @@ const vpnHealth=(()=>{
         if(!store.state){
             observed.length=0;
             recent=[];
-            if(store.pending==='reconnecting')store.pending=null;
+            starting=null;
+            store.pending=null;
         }
         const same=active&&c?.status==='on'&&active.since===c.since&&
             active.serverKey===c.serverKey&&active.subscriptionId===c.subscriptionId;
@@ -144,7 +178,7 @@ const vpnHealth=(()=>{
         read();
     }
     on('state',watch);
-    return {watch,word,explain,history,check,dns,resolvers,reconnect,get checking(){
+    return {watch,word,explain,history,check,dns,resolvers,connect,reconnect,disconnect,get checking(){
         const elapsed=now()-active?.since;
         return this.status===0&&elapsed>=0&&elapsed<90000;
     },get status(){

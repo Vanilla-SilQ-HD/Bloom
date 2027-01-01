@@ -116,6 +116,8 @@ For the restart, a temporary nftables table blocks forwarded TCP and UDP to non-
 
 A restart can end the dashboard session. Sign in again if needed. If an app still stalls, click **Reconnect** on the overview screen. This calls the existing connect API once and keeps the selected server or Auto mode. A long outage may still exceed the app’s timeout. The automatic recovery helper targets OpenWrt with IPv4 and an established Bloom TCP transport. It does not cover Entware, pure UDP transports or changes where the old address remains assigned.
 
+If you select **Disconnect** during startup, the service can finish connecting and return `on`. The dashboard checks the server, subscription and session start time. If they match, it retries the disconnect once. If the service still cannot confirm the disconnect, the dashboard shows a warning. API clients should check `connection.status` after `POST /api/disconnect`. An HTTP success code alone does not confirm `off`.
+
 <a id="stress"></a>
 ### Server switching and WAN recovery
 

@@ -156,6 +156,31 @@ health=(w/'health.js').read_text('utf8').splitlines()
 health='\n'.join(line.strip() for line in health if not line.lstrip().startswith('//'))
 js=swap(js, 'const __model=(()=>', health+'\nconst __model=(()=>')
 js=swap(js, 'store.state=null;', 'store.state=null;vpnHealth.watch();')
+# A pending start may finish after a later manual stop, or after sign-out.
+js=swap(js, "async function toggleConnection(force=false){",
+        "let switchId=0;\nasync function toggleConnection(force=false){")
+js=swap(js, """store.pending=stop?'disconnecting':'connecting';
+emit('state',store.state);
+try{const s=stop?await api.disconnect():await api.connect(force);
+store.pending=null;
+setState(s);
+return true;
+}catch(e){store.pending=null;""",
+        """const session=store.session,id=++switchId,action=stop?'disconnecting':'connecting';
+const current=()=>switchId===id&&session===store.session&&store.pending===action&&store.state;
+store.pending=action;
+emit('state',store.state);
+try{const s=stop?await vpnHealth.disconnect(current):await vpnHealth.connect(force);
+if(!current())return false;
+store.pending=null;
+setState(s);
+if(stop&&s?.connection?.status!=='off'){
+toast(vpnHealth.word('stillOn'),'warning',true);
+return false;
+}
+return true;
+}catch(e){if(!current())return false;
+store.pending=null;""")
 js=swap(js, "netprobe:()=>request('GET','/netprobe')",
         "netprobe:()=>request('GET','/netprobe',undefined,{signal:window.AbortSignal?.timeout?.(8000)})")
 js=swap(js, "const init={method,credentials:", "const init={method,signal:opts.signal,credentials:")

@@ -447,6 +447,9 @@ def exercise(router, current):
 
     wait_for_route("off")
     probes.ipv6(router)
+    # Adding the test LAN address can restart dnsmasq again after boot.
+    # Wait for the LAN socket before the one-shot direct routing controls.
+    traffic.dns()
     probes.check("direct")
     add = "-4 route add local 0.0.0.0/0 dev lo table 177"
     private_ip = "/usr/share/bloom/route-bin/ip"
