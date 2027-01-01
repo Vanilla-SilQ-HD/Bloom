@@ -315,7 +315,39 @@ esac
     legacy = ["--migrate", str(old), "-state", str(state)]
     installer(*legacy, "--dry-run")
     assert not state.exists()
-    installer(*legacy)
+    if entware:
+        # A partial import from an old dashboard export requires separate approval.
+        export = old / "original.bloombackup"
+        content = (
+            b"BLOOMRB1\x00"
+            + json.dumps(
+                {
+                    "app": "0.2.6",
+                    "version": 1,
+                    "format": "bloom-router-backup",
+                    "files": {
+                        "subscriptions.json": json.loads(sample),
+                        "settings.json": {
+                            "killSwitch": False,
+                            "localProxy": {"enabled": True},
+                            "antiDPI": {"muxEnabled": True},
+                            "autoUpdate": True,
+                        },
+                        "routing.json": {"userDirect": ["bypass.test"]},
+                    },
+                }
+            ).encode()
+        )
+        export.write_bytes(content)
+        legacy[1] = str(export)
+        installer(*legacy, "--dry-run")
+        installer(*legacy, fail=True)
+        assert not state.exists()
+        installer(*legacy, "-allow-partial")
+        assert export.read_bytes() == content
+        assert not json.loads((state / "catalog.json").read_bytes()).get("rules")
+    else:
+        installer(*legacy)
     installer(*legacy, fail=True)
     if service_test:
         options = []

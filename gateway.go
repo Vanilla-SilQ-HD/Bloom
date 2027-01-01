@@ -24,18 +24,22 @@ const (
 )
 
 type gatewayStatus struct {
-	LAN        string `json:"lan"`
-	DNS        string `json:"dns"`
-	Firewall   string `json:"firewall"`
-	Guarded    bool   `json:"guarded"`
-	Pending    bool   `json:"pending"`
-	BootGuard  bool   `json:"bootGuard"`
-	Armed      bool   `json:"armed"`
-	GuardError bool   `json:"guardError,omitempty"`
+	Fallbacks  []string `json:"fallbacks,omitempty"`
+	Parallel   bool     `json:"parallel"`
+	LastDNS    string   `json:"lastDNS,omitempty"`
+	LAN        string   `json:"lan"`
+	DNS        string   `json:"dns"`
+	Firewall   string   `json:"firewall"`
+	Guarded    bool     `json:"guarded"`
+	Pending    bool     `json:"pending"`
+	BootGuard  bool     `json:"bootGuard"`
+	Armed      bool     `json:"armed"`
+	GuardError bool     `json:"guardError,omitempty"`
 }
 
 type gateway interface {
-	inbounds() []object
+	inbounds(dnsPolicy) []object
+	dnsAddress() string
 	enable(context.Context) error
 	disable() error
 	status() *gatewayStatus
@@ -76,13 +80,17 @@ func (g *router) status() *gatewayStatus {
 	s.Pending = !g.ready && len(g.undo) > 0
 	return &s
 }
-func (g *router) inbounds() []object {
+func (g *router) dnsAddress() string { return net.JoinHostPort(g.address, strconv.Itoa(dnsPort)) }
+func (g *router) inbounds(policy dnsPolicy) []object {
 	// DNS needs conntrack's reverse NAT: the client must see the resolver
 	// it originally queried as the source, including for UDP replies.
-	return []object{
+	entries := []object{
 		{"tag": "lan", "listen": "127.0.0.1", "port": proxyPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "followRedirect": true}, "streamSettings": object{"sockopt": object{"tproxy": "tproxy"}}},
-		{"tag": "resolver", "listen": g.address, "port": dnsPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "address": g.info.DNS, "port": 53}},
 	}
+	if len(policy.Fallbacks) == 0 {
+		entries = append(entries, object{"tag": "resolver", "listen": g.address, "port": dnsPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "address": policy.Primary, "port": 53}})
+	}
+	return entries
 }
 
 func lanAddress(name string) string {

@@ -104,7 +104,8 @@ func TestDashboard(t *testing.T) {
 	request("POST", "/api/login", "{}{}", 400)
 	request("POST", "/api/login", "null", 400)
 	for _, action := range []string{"subscribe", "import", "select", "replace", "remove", "unsubscribe", "refresh",
-		"backup", "restore-preview", "restore", "check-update", "auto-update", "update"} {
+		"backup", "restore-preview", "restore", "check-update", "auto-update", "update",
+		"migrate-preview", "migrate", "favorite", "rename", "hide", "show-hidden", "dns", "quic", "reconnect"} {
 		request("POST", "/api/"+action, "{}", 401)
 	}
 	request("POST", "/api/login", `{"key":"`+strings.Repeat("X", 8300)+`"}`, 400)

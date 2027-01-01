@@ -25,6 +25,7 @@ type dashboard struct {
 	session    string
 	expires    time.Time
 	backupLock sync.Mutex
+	review     legacyReview
 }
 
 func token() string {
@@ -109,7 +110,8 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state",
 		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options",
-		"backup", "restore-preview", "restore", "check-update", "auto-update", "update":
+		"backup", "restore-preview", "restore", "check-update", "auto-update", "update",
+		"migrate-preview", "migrate", "favorite", "rename", "hide", "show-hidden", "dns", "quic", "reconnect":
 	default:
 		reject(w, 404, "unknown")
 		return
@@ -131,7 +133,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		limit := int64(8192)
 		switch action {
-		case "backup", "restore-preview", "restore":
+		case "backup", "restore-preview", "restore", "migrate-preview", "migrate":
 			d.backupAction(w, r, action)
 			return
 		case "check-update", "auto-update", "update":

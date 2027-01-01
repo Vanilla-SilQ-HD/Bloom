@@ -14,27 +14,32 @@ import (
 const maxState = 8 << 20
 
 type diskServer struct {
-	Alias  string `json:"alias,omitempty"`
-	Key    string `json:"key"`
-	Source string `json:"source,omitempty"`
-	Link   string `json:"link"`
+	Favorite bool   `json:"favorite,omitempty"`
+	Alias    string `json:"alias,omitempty"`
+	Key      string `json:"key"`
+	Source   string `json:"source,omitempty"`
+	Link     string `json:"link"`
 }
 type diskSource struct {
-	Key     string `json:"key"`
-	URL     string `json:"url"`
-	Updated int64  `json:"updated"`
-	Skipped int    `json:"skipped"`
+	Hidden  []string `json:"hidden,omitempty"`
+	Key     string   `json:"key"`
+	URL     string   `json:"url"`
+	Updated int64    `json:"updated"`
+	Skipped int      `json:"skipped"`
 }
 type diskCatalog struct {
-	Rules    []route      `json:"rules,omitempty"`
-	Options  preferences  `json:"options"`
-	Resume   bool         `json:"resume,omitempty"`
-	Locale   string       `json:"locale,omitempty"`
-	Resolver string       `json:"resolver,omitempty"`
-	Format   int          `json:"format"`
-	Active   string       `json:"active"`
-	Servers  []diskServer `json:"servers"`
-	Sources  []diskSource `json:"sources"`
+	NeedsSelection bool         `json:"needsSelection,omitempty"`
+	DNS            dnsPolicy    `json:"dns,omitzero"`
+	BlockQUIC      bool         `json:"blockQUIC,omitempty"`
+	Rules          []route      `json:"rules,omitempty"`
+	Options        preferences  `json:"options"`
+	Resume         bool         `json:"resume,omitempty"`
+	Locale         string       `json:"locale,omitempty"`
+	Resolver       string       `json:"resolver,omitempty"`
+	Format         int          `json:"format"`
+	Active         string       `json:"active"`
+	Servers        []diskServer `json:"servers"`
+	Sources        []diskSource `json:"sources"`
 }
 
 var (
@@ -60,7 +65,15 @@ func (data diskCatalog) restore() (catalog, error) {
 		if !valid(raw.Key) || !ok || raw.Skipped < 0 || raw.Updated < 0 {
 			return catalog{}, errState
 		}
-		c.sources = append(c.sources, subscription{sourceInfo: sourceInfo{Key: raw.Key, Host: u.Hostname(), Skipped: raw.Skipped, Updated: raw.Updated}, url: raw.URL})
+		if len(raw.Hidden) > maxServers {
+			return catalog{}, errState
+		}
+		for _, h := range raw.Hidden {
+			if !releaseDigest.MatchString("sha256:" + h) {
+				return catalog{}, errState
+			}
+		}
+		c.sources = append(c.sources, subscription{sourceInfo: sourceInfo{Key: raw.Key, Host: u.Hostname(), Skipped: raw.Skipped, Updated: raw.Updated, Hidden: len(raw.Hidden)}, url: raw.URL, hidden: raw.Hidden})
 	}
 	for _, raw := range data.Servers {
 		p, code := parseLink(raw.Link)
@@ -68,8 +81,7 @@ func (data diskCatalog) restore() (catalog, error) {
 			return catalog{}, errState
 		}
 		if raw.Alias != "" {
-			p = renameLegacy(p, raw.Alias)
-			if p.alias == "" {
+			if !p.rename(raw.Alias) {
 				return catalog{}, errState
 			}
 		}
@@ -80,7 +92,7 @@ func (data diskCatalog) restore() (catalog, error) {
 			}
 			src.Count++
 		}
-		p.Key, p.Source = raw.Key, raw.Source
+		p.Key, p.Source, p.Favorite = raw.Key, raw.Source, raw.Favorite
 		c.servers = append(c.servers, p)
 	}
 	for _, s := range c.sources {
@@ -88,10 +100,19 @@ func (data diskCatalog) restore() (catalog, error) {
 			return catalog{}, errState
 		}
 	}
-	if (data.Active != "" || len(c.servers) > 0) && c.server(data.Active) == nil {
+	if data.NeedsSelection {
+		if len(c.servers) == 0 || data.Active != "" || data.Resume {
+			return catalog{}, errState
+		}
+		c.needsSelection = true
+	} else if (data.Active != "" || len(c.servers) > 0) && c.server(data.Active) == nil {
 		return catalog{}, errState
 	}
 	c.active = data.Active
+	if !data.DNS.empty() && !data.DNS.valid() {
+		return catalog{}, errState
+	}
+	c.dns, c.blockQUIC = data.DNS, data.BlockQUIC
 	rules, code := validateRoutes(data.Rules)
 	if code != "" || data.Locale != "" && data.Locale != "ru" && data.Locale != "en" || data.Resolver != "" && !validResolver(data.Resolver) || data.Resume && (!data.Options.Restore || data.Active == "") {
 		return catalog{}, errState
@@ -155,11 +176,12 @@ func decodeCatalog(content []byte) (catalog, error) {
 func (c catalog) snapshot() diskCatalog {
 	data := diskCatalog{Format: 1, Active: c.active, Rules: c.rules, Options: c.options, Resume: c.resume, Locale: c.locale, Resolver: c.resolver}
 	for _, p := range c.servers {
-		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link})
+		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link, Favorite: p.Favorite})
 	}
 	for _, s := range c.sources {
-		data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
+		data.Sources = append(data.Sources, diskSource{Key: s.Key, URL: s.url, Updated: s.Updated, Skipped: s.Skipped, Hidden: s.hidden})
 	}
+	data.NeedsSelection, data.DNS, data.BlockQUIC = c.needsSelection, c.dns, c.blockQUIC
 	return data
 }
 

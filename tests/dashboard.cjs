@@ -40,9 +40,24 @@ async function exercise(url, key, shots) {
         await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         'overflow at ' + label,
       );
-      if (shots) await p.screenshot({ path: path.join(shots, label + '.png'), fullPage: true });
+      if (shots)
+        await p.screenshot({
+          path: path.join(shots, label + '.png'),
+          fullPage: !label.startsWith('migration-'),
+        });
     };
     await p.goto(url);
+    const messages = await p.evaluate(() => words);
+    const ru = Object.keys(messages.ru).sort();
+    assert.deepEqual(Object.keys(messages.en).sort(), ru, 'RU/EN labels');
+    const slots = (text) => (text.match(/\{[\w]+\}/g) || []).sort();
+    for (const id of ru) {
+      assert(messages.ru[id].trim() && messages.en[id].trim(), id);
+      assert.deepEqual(slots(messages.ru[id]), slots(messages.en[id]), id);
+    }
+    const labels = await p.locator('[data-i]').evaluateAll((nodes) => nodes.map((el) => el.dataset.i));
+    for (const id of labels) assert(ru.includes(id), id);
+    console.log(ru.length, 'RU/EN messages and placeholders matched');
     assert(
       await p.evaluate(() => {
         const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
@@ -68,6 +83,87 @@ async function exercise(url, key, shots) {
       'vless://' +
       id +
       '@127.0.0.1:28443?type=tcp&encryption=none&security=tls&sni=gateway.test#Greenhouse%20%2F%2001';
+    const legacyKey = 'vless|127.0.0.1|28443|' + id + '|tcp|gateway.test||||Greenhouse / 01';
+    const legacy = Buffer.concat([
+      Buffer.from('BLOOMRB1\0'),
+      Buffer.from(
+        JSON.stringify({
+          app: '0.2.6',
+          version: 1,
+          format: 'bloom-router-backup',
+          files: {
+            'subscriptions.json': [
+              {
+                id: 'old',
+                kind: 'single',
+                servers: [{ rawLink: link }],
+                favoriteServerKeys: [legacyKey],
+                customServerNames: { [legacyKey]: 'Nord' },
+              },
+            ],
+            'selection.json': { subscriptionId: 'missing', wantOn: true },
+            'routing.json': { profileId: 'russia', userDirect: ['unused.test'] },
+            'settings.json': {
+              autoConnect: true,
+              language: 'ru',
+              password: 'private-panel-value',
+              dns: { remote: '9.9.9.9', fallbacks: ['1.1.1.1'] },
+            },
+          },
+        }),
+      ),
+    ]);
+    const chooseLegacy = (buffer) =>
+      get('legacyFile').setInputFiles({
+        name: 'old.bloombackup',
+        mimeType: 'application/octet-stream',
+        buffer,
+      });
+    await click('migrateBtn');
+    await chooseLegacy(Buffer.alloc(96));
+    await click('legacySubmit');
+    await get('legacyError').filter({ hasText: 'без пароля' }).waitFor();
+    await chooseLegacy(legacy);
+    await click('legacySubmit');
+    await get('legacyReview').waitFor();
+    assert(await get('legacySubmit').isDisabled());
+    assert.match(await get('legacyWarnings').textContent(), /прямых исключений — 1/);
+    assert(!(await get('legacyCounts').textContent()).includes('unused.test'));
+    assert((await get('legacyCounts').textContent()).includes('9.9.9.9, 1.1.1.1'));
+    await layout('migration-ru');
+    await click('legacyCancel');
+    assert.equal(await p.locator('#serverList .entry').count(), 0);
+    await click('en');
+    await click('migrateBtn');
+    await chooseLegacy(legacy);
+    await click('legacyDirect');
+    await click('legacySubmit');
+    await get('legacyReview').waitFor();
+    assert.match(await get('legacyResult').textContent(), /Direct rules · 1/);
+    assert((await get('legacyCounts').textContent()).includes('unused.test'));
+    await layout('migration-en');
+    await p.setViewportSize({ width: 320, height: 640 });
+    assert(await get('legacyDialog').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await click('legacyCancel');
+    await p.setViewportSize({ width: 1380, height: 890 });
+    await click('ru');
+    await click('migrateBtn');
+    await chooseLegacy(legacy);
+    await click('legacySubmit');
+    await get('legacyReview').waitFor();
+    await click('acceptPartial');
+    await click('legacySubmit');
+    await get('selectNotice').waitFor();
+    assert(await get('powerBtn').isDisabled());
+    assert(await get('migrateBtn').isHidden());
+    await p.locator('#serverList .choose').click();
+    await get('name').filter({ hasText: 'Nord' }).waitFor();
+    assert(await p.locator('.favorite[aria-pressed=true]').isVisible());
+    assert.equal(await p.locator('#legacyFile').inputValue(), '');
+    assert(!(await p.locator('body').textContent()).includes('private-panel-value'));
+    await click('clear');
+    await click('proceed');
+    await get('link').waitFor();
     await get('link').fill(link.replace('security=tls', 'security=none'));
     await p.locator('#import .submit').click();
     await p.getByText('Нужна ссылка', { exact: false }).waitFor();
@@ -93,8 +189,22 @@ async function exercise(url, key, shots) {
     await get('search').fill('relay');
     assert.equal(await p.locator('#serverList .entry').count(), 1);
     await get('search').fill('');
+    await p.locator('#serverList .entry.current .favorite').click();
+    await get('filter').selectOption('favorites');
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
+    await p.locator('#serverList .serverPrefs').click();
+    await get('nickname').fill('Focus');
+    await p.locator('#serverForm [type=submit]').click();
+    await get('name').filter({ hasText: 'Focus' }).waitFor();
+    await p.locator('#serverList .serverPrefs').click();
+    await get('nickname').fill('');
+    await p.locator('#serverForm [type=submit]').click();
+    await get('name').filter({ hasText: 'Helsinki' }).waitFor();
+    await get('filter').selectOption('');
     await click('powerBtn');
     await p.getByText('Прокси готов', { exact: true }).waitFor();
+    await click('reconnect');
+    await get('notice').filter({ hasText: 'Соединение запущено заново' }).waitFor();
     const selectServer = async (name) => {
       await p.locator('#serverList .entry').filter({ hasText: name }).locator('.choose').click();
       await get('name').filter({ hasText: name }).waitFor();
@@ -106,6 +216,9 @@ async function exercise(url, key, shots) {
     assert.equal(await p.locator('#serverList .entry').count(), 3);
     assert(await get('auto').isDisabled());
     assert(await get('restore').isDisabled());
+    assert(await get('recover').isChecked());
+    await click('recover');
+    await p.waitForFunction(() => document.querySelector('#recover:not(:checked):enabled'));
     await click('recover');
     await p.waitForFunction(() => document.querySelector('#recover:checked:enabled'));
     await click('toggleRules');
@@ -257,7 +370,7 @@ async function exercise(url, key, shots) {
     assert(!secrets);
     assert.deepEqual(errors, []);
     console.log(
-      'Passed sign-in, feed policy, list and Base64 import, TLS/REALITY, SOCKS5, encrypted backup, restore safeguards, RU/EN, three widths and sign-out',
+      'Passed sign-in, 0.2.x migration review, server preferences, TLS/REALITY, SOCKS5, reconnect, encrypted backup, restore, RU/EN, three widths and sign-out',
     );
   } finally {
     await b.close();
@@ -302,6 +415,13 @@ async function main() {
 module.exports = exercise;
 if (require.main === module)
   main().catch((e) => {
-    console.error(e.message.slice(0, 320));
+    console.error(
+      e.message.slice(0, 320),
+      e.stack
+        ?.split('\n')
+        .filter((l) => l.includes('dashboard.cjs:'))
+        .slice(-2)
+        .join('\n'),
+    );
     process.exitCode = 1;
   });

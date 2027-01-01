@@ -2,6 +2,87 @@
 const $ = (id) => document.getElementById(id);
 const words = {
   ru: {
+    reconnect: 'Переподключить',
+    reconnected: 'Соединение запущено заново. Проверьте доступ.',
+    favorite: 'Добавить в избранное',
+    unfavorite: 'Убрать из избранного',
+    favorites: 'Избранное',
+    rename: 'Настроить сервер',
+    nickname: 'Название сервера',
+    nicknameHint: 'Оставьте поле пустым, чтобы вернуть исходное название.',
+    hideServer: 'Скрыть сервер',
+    showHidden: 'Вернуть скрытые при обновлении ({count})',
+    hiddenNow: 'Сервер скрыт. Вернуть его можно в разделе подписок.',
+    unhidden: 'Обновите подписку, чтобы вернуть скрытые серверы.',
+    cannot_hide: 'Выбранный или последний сервер подписки скрыть нельзя.',
+    all_hidden: 'Все серверы в ответе скрыты. Текущий список сохранён.',
+    bad_name: 'Введите короткое название без ссылок и данных доступа.',
+    network: 'Сеть и DNS',
+    editDNS: 'Изменить DNS',
+    primaryDNS: 'Основной DNS',
+    backupDNS: 'Запасные DNS',
+    queryMode: 'Порядок запросов',
+    dnsOne: 'Один сервер',
+    dnsSequential: 'По очереди',
+    dnsParallel: 'Два одновременно',
+    noBackups: 'Нет',
+    dnsStopped: 'Сейчас VPN выключен. Правила DNS применятся при подключении.',
+    dnsHeld: 'Включена блокировка. До возобновления VPN запросы DNS устройств могут не проходить.',
+    dnsVia: 'DNS-запросы устройств на порту 53 проходят через VPN.',
+    lastDNS: 'Последний ответ от {dns}.',
+    dnsHelp:
+      'Укажите IPv4 основного DNS и до трёх запасных через запятую. Соединение ненадолго прервётся. При наличии запасных серверов Bloom отправляет запросы через VPN по TCP.',
+    parallelDNS: 'Опрашивать два сервера сразу',
+    parallelHelp:
+      'Основной и первый запасной DNS получат каждый запрос. Bloom примет первый корректный ответ.',
+    bad_dns: 'Проверьте IPv4-адреса и уберите повторы. Для параллельных запросов нужен запасной DNS.',
+    dns_failed: 'Не удалось применить DNS. Проверьте соединение и предыдущие настройки.',
+    dnsSaved: 'Настройки DNS сохранены.',
+    blockQUIC: 'Блокировать UDP/443',
+    quicInfo:
+      'Отключает обычный QUIC для устройств LAN, включая прямые исключения. Изменение перезапустит соединение.',
+    legacyTitle: 'Перенос из Bloom 0.2.x',
+    legacyInfo:
+      'Выберите копию .bloombackup без пароля. Файл содержит данные доступа. Открывайте панель локально или через SSH. Сначала Bloom покажет результат проверки.',
+    legacyFile: 'Копия старой версии',
+    legacyDirect: 'Перенести прямые исключения',
+    legacyDirectHelp:
+      'Для указанных доменов и адресов трафик сможет идти в обход VPN. Правила устройств с MAC-адресами переносятся через командную строку.',
+    legacyPreview: 'Проверить файл',
+    legacySubmit: 'Перенести данные',
+    legacyDone: 'Перенос завершён. Проверьте сервер, DNS и правила перед подключением.',
+    legacyAfter: 'VPN останется выключенным. Подписки не обновятся, пока вы сами не запросите обновление.',
+    legacyDNS: 'Проверьте DNS. Неподдерживаемые серверы, исключения и записи hosts пропущены.',
+    legacyNetwork: 'Пересылка IPv6 заблокирована. Автоматические исключения пропущены.',
+    legacyDevices:
+      'Квоты, индивидуальные серверы и параметры DNS устройств не переносятся. По умолчанию используется VPN.',
+    legacyLists:
+      'Региональные профили, готовые списки и секции не переносятся. Остальной трафик пойдёт через VPN.',
+    legacyDisabled: 'Выключенные правила маршрутизации пропущены.',
+    legacyGuard: 'При активной защите LAN потеря VPN блокирует пересылку трафика.',
+    legacyAccess: 'Данные старого прокси, идентификатор устройства и параметры терминала пропущены.',
+    legacyEngine: 'Настройки AntiDPI, мультиплексирования и обработки пакетов пропущены.',
+    legacyJobs: 'Расписания, автообновления и автоматический выбор сервера не перенесены.',
+    legacyNames: 'Проверьте названия, избранное и скрытые серверы. Часть настроек не удалось сопоставить.',
+    chooseAgain:
+      'Прежний выбор не удалось восстановить однозначно. Выберите сервер в списке перед подключением.',
+    legacyDropped:
+      'Пропущено серверов — {skippedServers}, подписок — {skippedSources}, правил — {skippedRules}, прямых исключений — {skippedDirect}.',
+    legacyMAC:
+      'Устройств без сопоставления с IP — {unmappedDevices}. Используйте -device-map при переносе через SSH.',
+    acceptChanges: 'Перенести с указанными изменениями',
+    favoritesCount: 'В избранном',
+    hiddenCount: 'Скрыто',
+    legacyAliases: 'Своих названий',
+    legacyDirectCount: 'Пойдут напрямую',
+    legacyDNSList: 'DNS для устройств',
+    legacyParallel: 'Первые два DNS будут получать запросы одновременно.',
+    legacyQUIC: 'Для устройств будет заблокирован UDP/443.',
+    migration_not_empty: 'В панели уже есть данные. Для переноса нужна пустая установка.',
+    migration_review: 'Снова откройте перенос и проверьте копию перед подтверждением.',
+    migration_invalid:
+      'Нужна копия .bloombackup без пароля из Bloom 0.2.x размером до 8 МиБ. Для копии с паролем используйте прежнюю версию Bloom.',
+    migration_unsupported: 'Нет подходящих серверов VLESS или превышены ограничения каталога.',
     guardArmed:
       'Защита при запуске включена. При остановке службы пересылка и обычный DNS останутся заблокированы.',
     guardReady: 'Защита при запуске включится для соединения, которое Bloom должен возобновить.',
@@ -38,8 +119,7 @@ const words = {
     exportHelp:
       'Используйте уникальный пароль длиной от 12 символов. Без него восстановить копию не получится.',
     importHelp: 'Выберите зашифрованную копию Bloom next. Сначала вы сможете проверить её содержимое.',
-    backupSummary:
-      'Серверы — {servers} · Подписки — {sources} · Правила — {rules} · Из них напрямую — {direct}.',
+    backupSummary: 'Серверы — {servers} · Подписки — {sources} · Правила — {rules} · Напрямую — {direct}',
     replaceHelp:
       'Текущие данные будут заменены. VPN останется выключенным, автовыбор сервера нужно включить заново.',
     replaceMemory: 'Изменения сохранятся только до остановки Bloom.',
@@ -255,6 +335,86 @@ const words = {
     error: 'Действие не выполнено. Обновите страницу и повторите попытку.',
   },
   en: {
+    reconnect: 'Reconnect',
+    reconnected: 'Connection restarted. Check connectivity.',
+    favorite: 'Add to favorites',
+    unfavorite: 'Remove from favorites',
+    favorites: 'Favorites',
+    rename: 'Server preferences',
+    nickname: 'Server name',
+    nicknameHint: 'Leave this field empty to restore the original name.',
+    hideServer: 'Hide server',
+    showHidden: 'Show hidden servers on refresh ({count})',
+    hiddenNow: 'Server hidden. You can show it again under Subscriptions.',
+    unhidden: 'Refresh the subscription to restore hidden servers.',
+    cannot_hide: 'You cannot hide the selected or last server in a subscription.',
+    all_hidden: 'All returned servers are hidden. The current list was kept.',
+    bad_name: 'Use a short name without links or credentials.',
+    network: 'Network and DNS',
+    editDNS: 'Edit DNS',
+    primaryDNS: 'Primary DNS',
+    backupDNS: 'Backup DNS servers',
+    queryMode: 'Query mode',
+    dnsOne: 'Single server',
+    dnsSequential: 'Sequential',
+    dnsParallel: 'Two at once',
+    noBackups: 'None',
+    dnsStopped: 'The VPN is off. DNS settings apply when you connect.',
+    dnsHeld: 'Forwarding is blocked. Device DNS queries may fail until the VPN resumes.',
+    dnsVia: 'Device DNS queries on port 53 go through the VPN.',
+    lastDNS: 'Last reply from {dns}.',
+    dnsHelp:
+      'Enter the primary DNS IPv4 address and up to three comma-separated backups. The connection will briefly restart. With backups configured, Bloom sends queries over TCP through the VPN.',
+    parallelDNS: 'Query two servers at once',
+    parallelHelp: 'Both the primary and first backup see each query. Bloom uses the first valid answer.',
+    bad_dns: 'Check the IPv4 addresses and remove duplicates. Parallel queries need a backup DNS server.',
+    dns_failed: 'Could not apply DNS settings. Check the connection and previous settings.',
+    dnsSaved: 'DNS settings saved.',
+    blockQUIC: 'Block UDP/443',
+    quicInfo:
+      'Stops common QUIC traffic from the LAN, including direct exceptions. Changing this option restarts the connection.',
+    legacyTitle: 'Import from Bloom 0.2.x',
+    legacyInfo:
+      'Choose a password-free .bloombackup file. It contains credentials. Use the local dashboard or an SSH tunnel. Bloom will show a preview first.',
+    legacyFile: 'Legacy backup',
+    legacyDirect: 'Include direct exceptions',
+    legacyDirectHelp:
+      'Matching domains and addresses may bypass the VPN. Use the command line to map device MAC addresses.',
+    legacyPreview: 'Preview import',
+    legacySubmit: 'Import data',
+    legacyDone: 'Import complete. Review the server, DNS and rules before connecting.',
+    legacyAfter: 'The VPN stays off. Subscriptions remain unchanged until you refresh them.',
+    legacyDNS: 'Check DNS settings. Unsupported resolvers, bypasses and hosts entries are excluded.',
+    legacyNetwork: 'IPv6 forwarding is blocked. Automatic bypasses are excluded.',
+    legacyDevices:
+      'Device quotas, individual servers and device DNS settings are excluded. The default route uses the VPN.',
+    legacyLists:
+      'Regional profiles, built-in lists and sections are excluded. Unmatched traffic will use the VPN.',
+    legacyDisabled: 'Disabled routing rules are excluded.',
+    legacyGuard: 'While LAN protection is active, loss of the VPN blocks forwarding.',
+    legacyAccess: 'Old proxy credentials, device IDs and shell access are excluded.',
+    legacyEngine: 'Settings for AntiDPI, multiplexing and packet processing are excluded.',
+    legacyJobs: 'Schedules, automatic updates and automatic server selection are excluded.',
+    legacyNames: 'Check custom names, favorites and hidden servers. Some preferences could not be matched.',
+    chooseAgain:
+      'The previous selection could not be matched reliably. Select a server from the list before connecting.',
+    legacyDropped:
+      'Skipped {skippedServers} servers, {skippedSources} subscriptions, {skippedRules} rules and {skippedDirect} direct exceptions.',
+    legacyMAC:
+      'Devices without mapped IP addresses · {unmappedDevices}. Use -device-map when importing over SSH.',
+    acceptChanges: 'Accept the listed changes',
+    favoritesCount: 'Favorites',
+    hiddenCount: 'Hidden',
+    legacyAliases: 'Custom names',
+    legacyDirectCount: 'Outside the VPN',
+    legacyDNSList: 'Device DNS',
+    legacyParallel: 'Both of the first two DNS servers will receive each query.',
+    legacyQUIC: 'UDP/443 will be blocked for LAN devices.',
+    migration_not_empty: 'This dashboard already has data. Import into an empty installation.',
+    migration_review: 'Reopen the import and preview the file again before confirming.',
+    migration_invalid:
+      'Choose a password-free Bloom 0.2.x .bloombackup up to 8 MiB. Use the older Bloom version for password-protected backups.',
+    migration_unsupported: 'No supported VLESS servers were found, or the catalog exceeds the limits.',
     guardArmed:
       'Startup protection is on. Forwarding and standard DNS will stay blocked if the service stops.',
     guardReady: 'Startup protection activates for a connection that Bloom will resume.',
@@ -545,6 +705,10 @@ function storeSession(value) {
   } catch {}
   if (!value) {
     state = null;
+    for (const id of ['legacyDialog', 'serverDialog', 'dnsDialog']) $(id).close();
+    resetLegacy();
+    $('dnsForm').reset();
+    $('serverForm').reset();
     $('backupDialog').close();
     clearBackup();
     $('proceed').onclick = null;
@@ -568,6 +732,11 @@ function storeSession(value) {
       'healthState',
       'updateStatus',
       'appVersion',
+      'activePrimary',
+      'activeMode',
+      'activeBackups',
+      'dnsHint',
+      'renameHost',
       'serverList',
       'filter',
       'confirmTitle',
@@ -653,6 +822,7 @@ function hideImport() {
 function renderImport(disabled) {
   const { profile, running, sources, persistent } = state;
   const importing = !profile || editing;
+  $('selectNotice').hidden = !state.needsSelection;
   const list = tab === 'list',
     sub = tab === 'subscription';
   $('import').hidden = !importing;
@@ -712,21 +882,40 @@ function renderLibrary() {
   $('search').placeholder = t('search');
   $('search').setAttribute('aria-label', t('search'));
   filter.setAttribute('aria-label', t('all'));
-  filter.hidden = !sources.length;
+  filter.hidden = !sources.length && !servers.some((s) => s.favorite);
   const previous = filter.value;
   filter.replaceChildren(new Option(t('all'), ''), new Option(t('manual'), 'manual'));
   for (const s of sources) filter.append(new Option(s.host, s.key));
-  if (previous === 'manual' || sources.some((s) => s.key === previous)) filter.value = previous;
+  if (servers.some((s) => s.favorite)) filter.append(new Option(t('favorites'), 'favorites'));
+  if ([...filter.options].some((o) => o.value === previous)) filter.value = previous;
   const rows = [];
   for (const s of servers) {
-    if (filter.value && filter.value !== (s.source || 'manual')) continue;
+    if (
+      filter.value === 'favorites' ? !s.favorite : filter.value && filter.value !== (s.source || 'manual')
+    )
+      continue;
     if (![s.name, hostPort(s), s.sni, s.security].some((v) => v.toLowerCase().includes(q))) continue;
     const selected = s.key === profile?.key;
     const row = elem('div', 'entry' + (selected ? ' current' : ''));
     const details = elem('div', 'details');
     const name = elem('b', '', s.name);
     name.dir = 'auto';
-    details.append(name, elem('small', '', hostPort(s)));
+    const identity = elem('div', 'identity');
+    const star = elem('button', 'favorite');
+    star.append(icon('star'));
+    star.title = t(s.favorite ? 'unfavorite' : 'favorite');
+    star.disabled = disabled;
+    star.setAttribute('aria-label', star.title + ' · ' + s.name);
+    star.setAttribute('aria-pressed', String(!!s.favorite));
+    star.onclick = () => perform('favorite', { id: s.key, favorite: !s.favorite });
+    const edit = elem('button', 'serverPrefs');
+    edit.title = t('rename');
+    edit.disabled = disabled;
+    edit.setAttribute('aria-label', t('rename') + ' · ' + s.name);
+    edit.onclick = () => editServer(s);
+    edit.append(icon('edit'));
+    identity.append(star, name, edit);
+    details.append(identity, elem('small', '', hostPort(s)));
     const mark = elem('span', 'protocol', s.security.toUpperCase() + (s.flow ? ' · Vision' : ''));
     const label = t(selected ? 'selected' : running ? 'switch' : 'select');
     const choose = elem('button', 'choose', label);
@@ -758,6 +947,12 @@ function renderLibrary() {
         timeStyle: 'short',
       });
       details.append(elem('b', '', s.host), elem('small', '', format('sourceInfo', { ...s, date })));
+      if (s.hidden) {
+        const show = elem('button', 'quiet showHidden', format('showHidden', { count: s.hidden }));
+        show.onclick = () => perform('show-hidden', { id: s.key });
+        show.disabled = disabled;
+        details.append(show);
+      }
       const refresh = elem('button', 'choose', t('refresh'));
       refresh.prepend(icon('refresh'));
       refresh.disabled = disabled;
@@ -915,6 +1110,212 @@ $('applyRules').onclick = () => {
     save();
   };
   $('confirm').showModal();
+};
+
+let editedServer = '',
+  legacyReview = null;
+for (const btn of document.querySelectorAll('[data-close]'))
+  btn.onclick = () => $(btn.dataset.close).close();
+function editServer(s) {
+  editedServer = s.key;
+  fill('renameHost', hostPort(s));
+  $('nickname').value = s.name;
+  $('hideServer').hidden =
+    !s.source ||
+    s.key === state.profile?.key ||
+    state.sources.find((src) => src.key === s.source)?.count <= 1;
+  $('serverDialog').showModal();
+  $('nickname').select();
+}
+$('serverForm').onsubmit = (e) => {
+  e.preventDefault();
+  const id = editedServer,
+    name = $('nickname').value.trim();
+  $('serverDialog').close();
+  perform('rename', { id, name });
+};
+$('hideServer').onclick = () => {
+  const id = editedServer;
+  $('serverDialog').close();
+  perform('hide', { id });
+};
+$('serverDialog').onclose = () => {
+  $('serverForm').reset();
+  fill('renameHost', '');
+  editedServer = '';
+};
+function renderNetwork(disabled) {
+  const g = state.gateway;
+  $('reconnect').hidden = !state.running;
+  $('reconnect').disabled = disabled || editing;
+  if (!g) return;
+  $('changeDNS').disabled = $('blockQUIC').disabled = disabled || g.pending;
+  $('blockQUIC').checked = state.blockQUIC;
+  fill('activePrimary', g.dns);
+  fill('activeBackups', g.fallbacks?.join(', ') || t('noBackups'));
+  fill('activeMode', t(g.parallel ? 'dnsParallel' : g.fallbacks?.length ? 'dnsSequential' : 'dnsOne'));
+  fill(
+    'dnsHint',
+    t(state.running ? 'dnsVia' : g.armed || g.guarded ? 'dnsHeld' : 'dnsStopped') +
+      (g.lastDNS ? ' ' + format('lastDNS', { dns: g.lastDNS }) : ''),
+  );
+}
+$('reconnect').onclick = () => perform('reconnect');
+$('blockQUIC').onchange = () => perform('quic', { blockQUIC: $('blockQUIC').checked });
+$('changeDNS').onclick = () => {
+  const g = state.gateway;
+  $('dnsPrimary').value = g.dns;
+  $('dnsBackups').value = g.fallbacks?.join(', ') || '';
+  $('dnsParallel').checked = g.parallel;
+  $('dnsWarning').hidden = true;
+  $('dnsDialog').showModal();
+};
+$('dnsDialog').onclose = () => $('dnsForm').reset();
+$('dnsForm').onsubmit = (e) => {
+  e.preventDefault();
+  const primary = $('dnsPrimary').value.trim(),
+    fallbacks = $('dnsBackups')
+      .value.trim()
+      .split(/[,\s]+/)
+      .filter(Boolean),
+    parallel = $('dnsParallel').checked;
+  const all = [primary, ...fallbacks];
+  const valid = (ip) => {
+    const fields = ip.split('.');
+    return (
+      fields.length === 4 &&
+      fields.every((s) => /^(0|[1-9]\d{0,2})$/.test(s) && Number(s) <= 255) &&
+      Number(fields[0]) > 0 &&
+      Number(fields[0]) < 224 &&
+      fields[0] !== '127' &&
+      !ip.startsWith('169.254.')
+    );
+  };
+  if (
+    !all.every(valid) ||
+    new Set(all).size !== all.length ||
+    fallbacks.length > 3 ||
+    (parallel && !fallbacks.length)
+  ) {
+    fill('dnsWarning', t('bad_dns'));
+    $('dnsWarning').hidden = false;
+    return;
+  }
+  $('dnsDialog').close();
+  perform('dns', { dns: { primary, fallbacks, parallel } });
+};
+
+function resetLegacy() {
+  legacyReview = null;
+  $('legacyForm').reset();
+  $('legacySubmit').disabled = false;
+  $('legacyStart').hidden = false;
+  $('legacyReview').hidden = $('legacyError').hidden = true;
+  $('legacyFile').required = true;
+  $('acceptPartial').required = false;
+  for (const id of ['legacyCounts', 'legacyWarnings', 'legacyError', 'legacyResult', 'legacyAfter'])
+    fill(id, '');
+  fill('legacyName', t('chooseBackup'));
+  fill('legacySubmit', t('legacyPreview'));
+}
+$('migrateBtn').onclick = () => {
+  resetLegacy();
+  $('legacyDialog').showModal();
+};
+$('legacyDialog').onclose = resetLegacy;
+$('legacyDialog').oncancel = (e) => {
+  if (busy) e.preventDefault();
+};
+$('legacyFile').onchange = () => fill('legacyName', $('legacyFile').files[0]?.name || t('chooseBackup'));
+function reviewLegacy(response) {
+  const s = response.summary;
+  legacyReview = response;
+  $('legacyStart').hidden = true;
+  $('legacyReview').hidden = false;
+  $('legacyFile').required = false;
+  fill('legacyResult', format('backupSummary', s));
+  for (const [label, val] of [
+    ['favoritesCount', s.favorites],
+    ['legacyAliases', s.renamed],
+    ['hiddenCount', s.hidden],
+    ['legacyDNSList', s.dns && [response.dns.primary, ...(response.dns.fallbacks || [])].join(', ')],
+    ['legacyDirectCount', response.directTargets?.join(', ')],
+  ]) {
+    if (!val && val !== 0) continue;
+    const item = elem('div', '');
+    item.append(elem('dt', '', t(label)), elem('dd', '', val));
+    $('legacyCounts').append(item);
+  }
+  const warnings = s.warnings.map(t);
+  if (response.dns.parallel) warnings.push(t('legacyParallel'));
+  if (response.blockQUIC) warnings.push(t('legacyQUIC'));
+  if (s.requiresSelection) warnings.unshift(t('chooseAgain'));
+  if (s.skippedServers + s.skippedSources + s.skippedRules + s.skippedDirect)
+    warnings.push(format('legacyDropped', s));
+  if (s.unmappedDevices) warnings.push(format('legacyMAC', s));
+  if (s.direct) warnings.push(t('directText'));
+  $('legacyWarnings').replaceChildren(...warnings.map((v) => elem('li', '', v)));
+  $('legacyWarnings').hidden = !warnings.length;
+  $('partialOption').hidden = !response.partial;
+  $('acceptPartial').required = response.partial;
+  fill('legacyAfter', t('legacyAfter') + (state.persistent ? '' : ' ' + t('replaceMemory')));
+  $('legacyDialog').scrollTop = 0;
+}
+$('acceptPartial').onchange = () => {
+  $('legacySubmit').disabled = !$('acceptPartial').checked;
+};
+$('legacyForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const file = $('legacyFile').files[0],
+    direct = $('legacyDirect').checked;
+  const reviewing = !legacyReview;
+  const action = reviewing ? 'migrate-preview' : 'migrate';
+  busy = action;
+  epoch++;
+  $('legacyError').hidden = true;
+  for (const control of $('legacyForm').elements) control.disabled = true;
+  fill('legacySubmit', t('loading'));
+  try {
+    if (!file || file.size > 8 * 1024 * 1024 || file.size < 57) throw new Error('migration_invalid');
+    const body = { file: await readBackup(file), direct };
+    if (!reviewing)
+      Object.assign(body, {
+        confirm: true,
+        ticket: legacyReview.ticket,
+        acceptPartial: $('acceptPartial').checked,
+      });
+    const result = await request(action, body);
+    if (reviewing) {
+      reviewLegacy(result);
+      return;
+    }
+    state = result;
+    if (!pickedLanguage && ['ru', 'en'].includes(result.locale)) language = result.locale;
+    received = performance.now();
+    diagnostic = listVersion = '';
+    resetRules();
+    hideImport();
+    $('search').value = $('filter').value = '';
+    $('legacyDialog').close();
+    announce('legacyDone');
+  } catch (e) {
+    const code = Object.hasOwn(words.en, e.message) ? e.message : 'unavailable';
+    if (code === 'login_required') {
+      storeSession('');
+      announce(code, true);
+      return;
+    }
+    if (!reviewing) resetLegacy();
+    fill('legacyError', t(code === 'backup_invalid' ? 'migration_invalid' : code));
+    $('legacyError').hidden = false;
+  } finally {
+    busy = '';
+    for (const control of $('legacyForm').elements) control.disabled = false;
+    $('legacySubmit').disabled = !!legacyReview?.partial && !$('acceptPartial').checked;
+    fill('legacySubmit', t(legacyReview ? 'legacySubmit' : 'legacyPreview'));
+    render();
+  }
 };
 
 function renderMaintenance(disabled) {
@@ -1107,6 +1508,9 @@ function render() {
   $('login').querySelector('button').disabled = !!busy;
   $('logout').disabled = !!busy;
   const gate = state?.gateway;
+  $('network').hidden = !gate;
+  $('reconnect').hidden = !state?.running;
+  $('migrateBtn').hidden = !state?.importable;
   $('hero').classList.toggle('router', !!gate);
   fill('mode', gate ? 'LAN · ' + gate.lan : inside ? 'SOCKS5 · TCP' : t('login'));
   fill('local', t('local'));
@@ -1128,6 +1532,7 @@ function render() {
   renderLibrary();
   renderRecovery(disabled);
   renderRules(disabled);
+  renderNetwork(disabled);
   renderMaintenance(disabled);
   fill('status', t(offline ? 'unknown' : running ? 'on' : profile ? 'off' : 'add'));
   fill(
@@ -1216,7 +1621,11 @@ async function request(action, body) {
     headers,
     body: read ? undefined : JSON.stringify(body || {}),
     signal: AbortSignal.timeout(
-      read ? 12000 : ['backup', 'restore-preview', 'restore'].includes(action) ? 92000 : 34000,
+      read
+        ? 12000
+        : ['backup', 'restore-preview', 'restore', 'migrate-preview', 'migrate'].includes(action)
+          ? 92000
+          : 34000,
     ),
     redirect: 'error',
     credentials: 'omit',
@@ -1254,7 +1663,7 @@ async function perform(action, body) {
     if (!state && !pickedLanguage && ['ru', 'en'].includes(data.locale)) language = data.locale;
     if (
       !data.running ||
-      ['select', 'connect', 'rules'].includes(action) ||
+      ['select', 'connect', 'rules', 'reconnect', 'dns', 'quic'].includes(action) ||
       state?.profile?.key !== data.profile?.key ||
       state?.uptime > data.uptime
     )
@@ -1273,6 +1682,10 @@ async function perform(action, body) {
       announce(['import', 'subscribe'].includes(action) ? 'imported' : 'saved');
     }
     if (action === 'select') announce('switched');
+    if (action === 'reconnect') announce('reconnected');
+    if (action === 'dns') announce('dnsSaved');
+    if (action === 'hide') announce('hiddenNow');
+    if (action === 'show-hidden') announce('unhidden');
     if (action === 'rules') {
       resetRules();
       announce('rulesSaved');
@@ -1291,6 +1704,9 @@ async function perform(action, body) {
       [
         'select',
         'connect',
+        'reconnect',
+        'dns',
+        'quic',
         'disconnect',
         'rules',
         'options',

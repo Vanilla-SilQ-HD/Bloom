@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,10 +18,20 @@ type connection struct {
 }
 
 func (p *profile) identity() connection {
-	return connection{p.Address, p.id, p.SNI, p.Security, p.Flow, p.pbk, p.shortID, p.fingerprint, p.spider, p.alpn, p.Port}
+	return connection{strings.ToLower(p.Address), p.id, strings.ToLower(p.SNI), p.Security, p.Flow, p.pbk, p.shortID, p.fingerprint, p.spider, p.alpn, p.Port}
+}
+
+// Keep a hidden provider entry hidden across refreshes without retaining its URL.
+// The display name and URI query order may change between requests.
+func (p *profile) marker() string {
+	key := p.identity()
+	s := strings.Join([]string{key.address, strconv.Itoa(key.port), key.id, key.sni, key.security, key.flow, key.pbk, key.shortID, key.fingerprint, key.spider, key.alpn}, "\x00")
+	value := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(value[:])
 }
 
 type sourceInfo struct {
+	Hidden  int    `json:"hidden,omitempty"`
 	Key     string `json:"key"`
 	Host    string `json:"host"`
 	Count   int    `json:"count"`
@@ -26,28 +40,36 @@ type sourceInfo struct {
 }
 type subscription struct {
 	sourceInfo
-	url string
+	url    string
+	hidden []string
 }
 type catalog struct {
-	servers  []*profile
-	sources  []subscription
-	active   string
-	rules    []route
-	options  preferences
-	resume   bool
-	locale   string
-	resolver string
+	servers        []*profile
+	sources        []subscription
+	active         string
+	rules          []route
+	options        preferences
+	resume         bool
+	locale         string
+	resolver       string
+	needsSelection bool
+	dns            dnsPolicy
+	blockQUIC      bool
 }
 type change struct {
 	Added   int `json:"added"`
 	Skipped int `json:"skipped"`
 }
 type command struct {
-	Rules   *[]route     `json:"rules,omitempty"`
-	Options *preferences `json:"options,omitempty"`
-	Key     string       `json:"key,omitempty"`
-	Link    string       `json:"link,omitempty"`
-	ID      string       `json:"id,omitempty"`
+	Favorite  *bool        `json:"favorite,omitempty"`
+	Name      *string      `json:"name,omitempty"`
+	DNS       *dnsPolicy   `json:"dns,omitempty"`
+	BlockQUIC *bool        `json:"blockQUIC,omitempty"`
+	Rules     *[]route     `json:"rules,omitempty"`
+	Options   *preferences `json:"options,omitempty"`
+	Key       string       `json:"key,omitempty"`
+	Link      string       `json:"link,omitempty"`
+	ID        string       `json:"id,omitempty"`
 }
 
 func (c catalog) server(key string) *profile {
@@ -73,6 +95,8 @@ func (c catalog) clone() catalog {
 	return c
 }
 func (c catalog) public(s *status) {
+	s.NeedsSelection = c.needsSelection
+	s.BlockQUIC = c.blockQUIC
 	s.Rules = append([]route{}, c.rules...)
 	s.Options = c.options
 	s.Locale = c.locale
@@ -91,6 +115,10 @@ func (c catalog) public(s *status) {
 }
 
 func (c *catalog) chooseFirst() {
+	if c.needsSelection && len(c.servers) > 0 {
+		return
+	}
+	c.needsSelection = false
 	if c.server(c.active) != nil {
 		return
 	}
@@ -128,6 +156,7 @@ func (c *catalog) addManual(items []*profile, activate bool, result *change) str
 	}
 	if activate || c.active == "" {
 		c.active = first
+		c.needsSelection = false
 	}
 	return ""
 }
@@ -159,13 +188,28 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 			old[p.identity()] = p
 		}
 	}
+	if len(src.hidden) > 0 {
+		filtered := make([]*profile, 0, len(items))
+		for _, p := range items {
+			if slices.Contains(src.hidden, p.marker()) {
+				result.Skipped++
+				continue
+			}
+			filtered = append(filtered, p)
+		}
+		if len(filtered) == 0 {
+			return "all_hidden"
+		}
+		items = filtered
+	}
 	c.servers = slices.DeleteFunc(c.servers, func(p *profile) bool { return p.Source == id })
 	for _, p := range items {
 		if prior := old[p.identity()]; prior != nil {
 			if prior.alias != "" {
-				p = renameLegacy(p, prior.alias)
+				p.rename(prior.alias)
 			}
 			p.Key = prior.Key
+			p.Favorite = prior.Favorite
 		} else {
 			p.Key = token()
 			result.Added++
@@ -182,6 +226,61 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 
 func (c *catalog) update(action string, cmd command, items []*profile, running bool, result *change) string {
 	switch action {
+	case "favorite", "rename":
+		p := c.server(cmd.ID)
+		if p == nil {
+			return "not_found"
+		}
+		copy := *p
+		if action == "favorite" {
+			if cmd.Favorite == nil {
+				return "bad_request"
+			}
+			copy.Favorite = *cmd.Favorite
+		} else {
+			if cmd.Name == nil {
+				return "bad_request"
+			}
+			name := strings.TrimSpace(*cmd.Name)
+			if !copy.rename(name) {
+				return "bad_name"
+			}
+		}
+		c.servers[slices.Index(c.servers, p)] = &copy
+	case "show-hidden":
+		src := c.source(cmd.ID)
+		if src == nil {
+			return "not_found"
+		}
+		src.hidden = nil
+		src.Hidden = 0
+	case "hide":
+		p := c.server(cmd.ID)
+		if p == nil || p.Source == "" {
+			return "not_found"
+		}
+		src := c.source(p.Source)
+		if src == nil || src.Count <= 1 || p.Key == c.active {
+			return "cannot_hide"
+		}
+		if len(src.hidden) >= maxServers {
+			return "limit"
+		}
+		src.hidden = append(slices.Clone(src.hidden), p.marker())
+		src.Hidden = len(src.hidden)
+		src.Count--
+		c.servers = slices.DeleteFunc(c.servers, func(q *profile) bool { return q == p })
+	case "dns":
+		if cmd.DNS == nil || !cmd.DNS.valid() {
+			return "bad_dns"
+		}
+		c.dns = *cmd.DNS
+		c.dns.Fallbacks = slices.Clone(cmd.DNS.Fallbacks)
+	case "quic":
+		if cmd.BlockQUIC == nil {
+			return "bad_request"
+		}
+		c.blockQUIC = *cmd.BlockQUIC
 	case "rules":
 		if cmd.Rules == nil {
 			return "bad_rule"
@@ -206,6 +305,7 @@ func (c *catalog) update(action string, cmd command, items []*profile, running b
 		for i, q := range c.servers {
 			if q == p {
 				items[0].Key = p.Key
+				items[0].Favorite = p.Favorite
 				c.servers[i] = items[0]
 			} else if q.Source == "" && q.identity() == items[0].identity() {
 				return "duplicate"
@@ -228,6 +328,7 @@ func (c *catalog) update(action string, cmd command, items []*profile, running b
 			return "not_found"
 		}
 		c.active = cmd.ID
+		c.needsSelection = false
 	case "remove", "clear", "unsubscribe":
 		if action == "clear" {
 			cmd.ID = c.active

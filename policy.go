@@ -74,12 +74,16 @@ func validateRoutes(input []route) ([]route, string) {
 
 // Scope exceptions to intercepted LAN traffic. The DNS listener, the local
 // proxy and health probes must always use the selected VLESS server.
-func applyRoutes(config object, entries []route) {
-	if len(entries) == 0 {
+func applyRoutes(config object, entries []route, blockQUIC bool) {
+	if len(entries) == 0 && !blockQUIC {
 		return
 	}
 	rules := make([]object, 0, len(entries))
 	direct, block, domains := false, false, false
+	if blockQUIC {
+		block = true
+		rules = append(rules, object{"type": "field", "inboundTag": []string{"lan"}, "network": "udp", "port": "443", "outboundTag": "block"})
+	}
 	for _, r := range entries {
 		item := object{"type": "field", "inboundTag": []string{"lan"}, "outboundTag": r.Action}
 		switch r.Kind {

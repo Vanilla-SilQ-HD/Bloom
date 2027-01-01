@@ -15,6 +15,7 @@ import (
 
 // Only the public part of a profile is returned to the dashboard.
 type endpoint struct {
+	Favorite bool   `json:"favorite,omitempty"`
 	Key      string `json:"key"`
 	Source   string `json:"source,omitempty"`
 	Name     string `json:"name"`
@@ -184,10 +185,10 @@ func (p *profile) outbound(systemCA bool) object {
 // The operator supplies the Xray executable. No raw JSON, outbound fallback,
 // insecure certificate switch, or arbitrary CLI arguments can enter via a link.
 func (p *profile) config(port int, systemCA bool, extra ...object) ([]byte, error) {
-	return p.configWithRules(port, systemCA, nil, extra...)
+	return p.configWithRules(port, systemCA, nil, false, extra...)
 }
 
-func (p *profile) configWithRules(port int, systemCA bool, rules []route, extra ...object) ([]byte, error) {
+func (p *profile) configWithRules(port int, systemCA bool, rules []route, blockQUIC bool, extra ...object) ([]byte, error) {
 	inbounds := []object{{
 		"listen": "127.0.0.1", "port": port, "protocol": "socks",
 		"settings": object{"auth": "noauth", "udp": false},
@@ -198,7 +199,7 @@ func (p *profile) configWithRules(port int, systemCA bool, rules []route, extra 
 		"outbounds": []object{p.outbound(systemCA)},
 	}
 	if len(extra) > 0 {
-		applyRoutes(config, rules)
+		applyRoutes(config, rules, blockQUIC)
 	}
 	return json.Marshal(config)
 }

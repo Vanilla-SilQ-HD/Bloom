@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
     --dry-run|--install|--uninstall|--migrate|--version|--check-update|--update|--release-guard) ;;
-    *) echo "Use sh install-next.sh --dry-run|--install [options], --migrate DIR -state DIR, --version, --check-update, --update, --release-guard or --uninstall" >&2; exit 2 ;;
+    *) echo "Use sh install-next.sh --dry-run|--install [options], --migrate DIR_OR_FILE -state DIR [--dry-run] [-allow-partial], --version, --check-update, --update, --release-guard or --uninstall" >&2; exit 2 ;;
 esac
 machine=$(uname -m)
 if [ -f /etc/openwrt_release ]; then

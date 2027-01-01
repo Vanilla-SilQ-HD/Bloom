@@ -39,6 +39,18 @@
       <symbol id="icon-list" viewBox="0 0 24 24">
         <path d="M8 5h12M8 12h12M8 19h12M3 5h.2M3 12h.2M3 19h.2" />
       </symbol>
+      <symbol id="icon-star" viewBox="0 0 24 24">
+        <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9L7.5 14 3 9.6l6.2-.9Z" />
+      </symbol>
+      <symbol id="icon-transfer" viewBox="0 0 24 24">
+        <path d="M4 6h11l-3-3m3 3-3 3M20 18H9l3 3m-3-3 3-3M4 10v7m16-3V7" />
+      </symbol>
+      <symbol id="icon-dns" viewBox="0 0 24 24">
+        <path d="M12 9v4M5 16v-3h14v3" />
+        <rect x="8" y="3" width="8" height="6" rx="1" />
+        <rect x="2" y="16" width="6" height="5" rx="1" />
+        <rect x="16" y="16" width="6" height="5" rx="1" />
+      </symbol>
       <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
       <symbol id="icon-trash" viewBox="0 0 24 24">
         <path d="M3 6h18M5 6l1 14h12l1-14M9 6V3h6v3m-5 4v6m4-6v6" />
@@ -94,6 +106,9 @@
             <p id="summary"></p>
             <button class="primary" id="powerBtn" hidden>
               <svg><use href="#icon-power" /></svg><span></span>
+            </button>
+            <button type="button" id="reconnect" hidden>
+              <svg><use href="#icon-refresh" /></svg><span data-i="reconnect"></span>
             </button>
             <button id="releaseGuard" data-i="releaseGuard" hidden></button>
           </div>
@@ -183,6 +198,9 @@
               ><button type="button" class="quiet" id="cancel" data-i="cancel" hidden></button>
             </div>
           </form>
+          <button type="button" class="outline" id="migrateBtn" hidden>
+            <svg><use href="#icon-transfer" /></svg><span data-i="legacyTitle"></span>
+          </button>
           <small class="note"
             ><svg><use href="#icon-lock" /></svg><span id="storage"></span
           ></small>
@@ -190,6 +208,7 @@
       </div>
       <div id="notice" role="status" aria-live="polite" hidden></div>
       <section id="library" class="diagnostics" hidden>
+        <p id="selectNotice" role="status" data-i="chooseAgain" hidden></p>
         <div class="split">
           <h2>
             <svg><use href="#icon-list" /></svg><span data-i="servers"></span><span id="total"></span>
@@ -234,6 +253,28 @@
         <p id="guardInfo" hidden>
           <svg><use href="#icon-shield" /></svg><span></span>
         </p>
+      </section>
+      <section id="network" class="diagnostics" hidden>
+        <div class="split">
+          <h2>
+            <svg><use href="#icon-dns" /></svg><span data-i="network"></span>
+          </h2>
+          <button type="button" id="changeDNS" class="outline">
+            <svg><use href="#icon-edit" /></svg><span data-i="editDNS"></span>
+          </button>
+        </div>
+        <div id="networkValues">
+          <div><small data-i="primaryDNS"></small><strong id="activePrimary"></strong></div>
+          <div><small data-i="backupDNS"></small><strong id="activeBackups"></strong></div>
+          <div><small data-i="queryMode"></small><strong id="activeMode"></strong></div>
+        </div>
+        <p id="dnsHint"></p>
+        <div class="optionGrid">
+          <label>
+            <span><b data-i="blockQUIC"></b><small data-i="quicInfo"></small></span>
+            <input type="checkbox" role="switch" id="blockQUIC" />
+          </label>
+        </div>
       </section>
       <section id="policy" class="diagnostics" hidden>
         <div class="split">
@@ -331,6 +372,89 @@
       </div>
     </main>
     <footer class="wrap"><span id="local"></span><span>Bloom · next</span></footer>
+    <dialog id="dnsDialog" class="editor" aria-labelledby="dnsTitle">
+      <form id="dnsForm" autocomplete="off">
+        <h2 id="dnsTitle" data-i="editDNS"></h2>
+        <p data-i="dnsHelp"></p>
+        <label
+          ><span data-i="primaryDNS"></span
+          ><input id="dnsPrimary" maxlength="15" inputmode="decimal" placeholder="9.9.9.9" required
+        /></label>
+        <label
+          ><span data-i="backupDNS"></span
+          ><input id="dnsBackups" maxlength="80" placeholder="1.1.1.1, 8.8.8.8"
+        /></label>
+        <div class="optionGrid">
+          <label
+            ><span><b data-i="parallelDNS"></b><small data-i="parallelHelp"></small></span>
+            <input type="checkbox" role="switch" id="dnsParallel"
+          /></label>
+        </div>
+        <p id="dnsWarning" role="alert" hidden></p>
+        <div class="row">
+          <button type="button" class="quiet" data-close="dnsDialog" data-i="cancel"></button
+          ><button type="submit" class="outline accent" data-i="apply"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="serverDialog" class="editor" aria-labelledby="serverTitle">
+      <form id="serverForm" autocomplete="off">
+        <h2 id="serverTitle" data-i="rename"></h2>
+        <p id="renameHost"></p>
+        <label
+          ><span data-i="nickname"></span><input id="nickname" maxlength="56" spellcheck="false"
+        /></label>
+        <p data-i="nicknameHint"></p>
+        <button type="button" id="hideServer" class="outline" data-i="hideServer" hidden></button>
+        <div class="row">
+          <button type="button" class="quiet" data-close="serverDialog" data-i="cancel"></button
+          ><button type="submit" class="outline accent" data-i="save"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="legacyDialog" class="editor" aria-labelledby="legacyTitle">
+      <form id="legacyForm" autocomplete="off">
+        <h2>
+          <svg><use href="#icon-transfer" /></svg><span id="legacyTitle" data-i="legacyTitle"></span>
+        </h2>
+        <div id="legacyStart">
+          <p data-i="legacyInfo"></p>
+          <label id="legacyFileWrapper">
+            <span data-i="legacyFile"></span
+            ><span class="outline"
+              ><svg><use href="#icon-backup" /></svg><span id="legacyName"></span
+            ></span>
+            <input type="file" id="legacyFile" accept=".bloombackup" required />
+          </label>
+          <div class="optionGrid">
+            <label
+              ><span><b data-i="legacyDirect"></b><small data-i="legacyDirectHelp"></small></span>
+              <input type="checkbox" role="switch" id="legacyDirect" />
+            </label>
+          </div>
+        </div>
+        <div id="legacyReview" hidden>
+          <p id="legacyResult"></p>
+          <dl id="legacyCounts"></dl>
+          <ul id="legacyWarnings"></ul>
+          <p id="legacyAfter"></p>
+          <label id="partialOption" hidden
+            ><input type="checkbox" id="acceptPartial" /><span data-i="acceptChanges"></span
+          ></label>
+        </div>
+        <p id="legacyError" role="alert" hidden></p>
+        <div class="row">
+          <button
+            type="button"
+            id="legacyCancel"
+            class="quiet"
+            data-close="legacyDialog"
+            data-i="cancel"
+          ></button>
+          <button id="legacySubmit" type="submit" class="outline accent"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="backupDialog" aria-labelledby="backupHeading">
       <form id="backupForm" autocomplete="off">
         <h2>

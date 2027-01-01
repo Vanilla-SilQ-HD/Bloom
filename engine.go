@@ -43,31 +43,35 @@ type manager struct {
 }
 
 type process struct {
+	relay *dnsRelay
 	cmd   *exec.Cmd
 	done  chan struct{}
 	since time.Time
 }
 
 type status struct {
-	Version    string         `json:"version"`
-	Updates    updateStatus   `json:"updates"`
-	Rules      []route        `json:"rules"`
-	Options    preferences    `json:"options"`
-	Monitor    monitorStatus  `json:"monitor"`
-	Locale     string         `json:"locale,omitempty"`
-	Profile    *endpoint      `json:"profile"`
-	Servers    []endpoint     `json:"servers"`
-	Sources    []sourceInfo   `json:"sources"`
-	Changed    *change        `json:"changed,omitempty"`
-	Gateway    *gatewayStatus `json:"gateway,omitempty"`
-	Persistent bool           `json:"persistent"`
-	Engine     bool           `json:"engine"`
-	Proxy      string         `json:"proxy"`
-	Running    bool           `json:"running"`
-	Uptime     int64          `json:"uptime"`
-	Failure    string         `json:"failure,omitempty"`
-	ProbeHost  string         `json:"probeHost,omitempty"`
-	Diagnostic string         `json:"diagnostic,omitempty"`
+	Importable     bool           `json:"importable"`
+	NeedsSelection bool           `json:"needsSelection,omitempty"`
+	BlockQUIC      bool           `json:"blockQUIC"`
+	Version        string         `json:"version"`
+	Updates        updateStatus   `json:"updates"`
+	Rules          []route        `json:"rules"`
+	Options        preferences    `json:"options"`
+	Monitor        monitorStatus  `json:"monitor"`
+	Locale         string         `json:"locale,omitempty"`
+	Profile        *endpoint      `json:"profile"`
+	Servers        []endpoint     `json:"servers"`
+	Sources        []sourceInfo   `json:"sources"`
+	Changed        *change        `json:"changed,omitempty"`
+	Gateway        *gatewayStatus `json:"gateway,omitempty"`
+	Persistent     bool           `json:"persistent"`
+	Engine         bool           `json:"engine"`
+	Proxy          string         `json:"proxy"`
+	Running        bool           `json:"running"`
+	Uptime         int64          `json:"uptime"`
+	Failure        string         `json:"failure,omitempty"`
+	ProbeHost      string         `json:"probeHost,omitempty"`
+	Diagnostic     string         `json:"diagnostic,omitempty"`
 }
 
 func local(port int) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) }
@@ -105,6 +109,7 @@ func (m *manager) state() status {
 	m.refresh()
 	s := status{Engine: m.binary != "", Proxy: local(m.port), Running: m.child != nil, Failure: m.failure}
 	s.Version = version()
+	s.Importable = m.book.importable()
 	s.Updates = m.updates.state()
 	m.book.public(&s)
 	s.Monitor = m.health.monitorStatus
@@ -113,6 +118,13 @@ func (m *manager) state() status {
 	s.Persistent = m.store != nil
 	if m.gate != nil {
 		s.Gateway = m.gate.status()
+		settings := m.dnsSettings()
+		s.Gateway.DNS = settings.Primary
+		s.Gateway.Fallbacks = slices.Clone(settings.Fallbacks)
+		s.Gateway.Parallel = settings.Parallel
+		if m.child != nil && m.child.relay != nil {
+			s.Gateway.LastDNS = m.child.relay.lastReply()
+		}
 		if m.guard != nil {
 			s.Gateway.BootGuard = true
 			s.Gateway.Armed = m.guard.active
@@ -171,6 +183,7 @@ func (m *manager) start(ctx context.Context) string {
 		return "busy_port"
 	}
 	var extra []object
+	var relay *dnsRelay
 	if m.gate != nil {
 		if err := m.gate.enable(ctx); err != nil {
 			probe.Close()
@@ -181,11 +194,20 @@ func (m *manager) start(ctx context.Context) string {
 		}
 		// Once the rules are live, even an unsuccessful Xray launch must
 		// keep them until an explicit disconnect or a normal shutdown.
-		extra = m.gate.inbounds()
+		settings := m.dnsSettings()
+		extra = m.gate.inbounds(settings)
+		if len(settings.Fallbacks) > 0 {
+			relay, err = openRelay(m.gate.dnsAddress(), m.port, settings)
+			if err != nil {
+				probe.Close()
+				return "dns_failed"
+			}
+		}
 	}
-	data, err := selected.configWithRules(m.port, m.systemCA, m.book.rules, extra...)
+	data, err := selected.configWithRules(m.port, m.systemCA, m.book.rules, m.book.blockQUIC, extra...)
 	probe.Close()
 	if err != nil {
+		relay.close()
 		return "engine_failed"
 	}
 	cmd := exec.Command(m.binary, "run", "-format", "json", "-c", "stdin:")
@@ -199,11 +221,12 @@ func (m *manager) start(ctx context.Context) string {
 	}
 	prepareChild(cmd)
 	if cmd.Start() != nil {
+		relay.close()
 		return "engine_failed"
 	}
-	c := &process{cmd: cmd, done: make(chan struct{}), since: time.Now()}
+	c := &process{cmd: cmd, done: make(chan struct{}), since: time.Now(), relay: relay}
 	m.child = c
-	go func() { _ = cmd.Wait(); close(c.done) }()
+	go func() { _ = cmd.Wait(); relay.close(); close(c.done) }()
 	timeout := time.NewTimer(5 * time.Second)
 	defer timeout.Stop()
 	tick := time.NewTicker(60 * time.Millisecond)
@@ -228,6 +251,9 @@ func (m *manager) start(ctx context.Context) string {
 				if m.gate != nil {
 					key, _ := wanKey(m.gate.status().LAN)
 					m.wan = wanWatch{current: key}
+					if relay != nil {
+						relay.serve()
+					}
 				}
 				return ""
 			}
@@ -282,7 +308,8 @@ func validProbe(raw string) bool {
 
 func (m *manager) commit(ctx context.Context, next catalog) string {
 	prev := m.book
-	policyChange := !slices.Equal(prev.rules, next.rules)
+	dnsChange := !prev.dns.equal(next.dns)
+	policyChange := !slices.Equal(prev.rules, next.rules) || prev.blockQUIC != next.blockQUIC || dnsChange
 	switching := m.child != nil && (prev.active != next.active || policyChange && m.gate != nil)
 	m.book = next
 	var code string
@@ -304,6 +331,9 @@ func (m *manager) commit(ctx context.Context, next catalog) string {
 			if cause := m.start(context.Background()); cause != "" {
 				m.failure = cause
 				return "restore_failed"
+			}
+			if dnsChange {
+				return "dns_failed"
 			}
 			if policyChange {
 				return "rules_failed"
@@ -369,6 +399,19 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 	}
 	m.refresh()
 	switch action {
+	case "reconnect":
+		if !m.desired {
+			return status{}, "not_running"
+		}
+		m.stop()
+		m.revision++
+		m.health.reset()
+		code = m.start(ctx)
+		if code == "" {
+			m.health.Restarts++
+			m.health.State = "restored"
+		}
+		m.failure = code
 	case "connect":
 		code = m.start(ctx)
 		if code == "" {
@@ -398,6 +441,9 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 		code = m.setOptions(ctx, cmd.Options)
 	case "state":
 	default:
+		if (action == "dns" || action == "quic") && m.gate == nil {
+			return status{}, "bad_dns"
+		}
 		next := m.book.clone()
 		locked := m.child != nil || m.desired && (m.book.options.Recover || m.book.options.Auto)
 		code = next.update(action, cmd, items, locked, &delta)

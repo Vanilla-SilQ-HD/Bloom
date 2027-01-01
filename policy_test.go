@@ -55,12 +55,12 @@ func TestRouteValidation(t *testing.T) {
 func TestRouteScope(t *testing.T) {
 	p, _ := parseLink(sample)
 	rules := []route{{"domain", "example.org", "block"}, {"device", "192.168.1.7", "direct"}, {"ip", "198.51.100.0/24", "vpn"}}
-	b, err := p.configWithRules(10808, false, rules)
+	b, err := p.configWithRules(10808, false, rules, true)
 	if err != nil || strings.Contains(string(b), "freedom") || strings.Contains(string(b), "sniffing") {
 		t.Fatal("local proxy changed by LAN rules")
 	}
 	g := router{info: gatewayStatus{DNS: "9.9.9.9"}, address: "192.168.1.1"}
-	b, err = p.configWithRules(10808, false, rules, g.inbounds()...)
+	b, err = p.configWithRules(10808, false, rules, false, g.inbounds(dnsPolicy{Primary: g.info.DNS})...)
 	var data struct {
 		Inbounds []struct {
 			Tag      string
@@ -260,10 +260,13 @@ func TestLegacyImport(t *testing.T) {
 	write("settings", `{"language":"ru","autoConnect":true,"dns":{"remote":"9.9.9.9"},"password":"do-not-copy"}`)
 	write("routing", `{"userProxy":["demo.example.org","8.8.4.4"],"userDirect":["other.test"],"userBlock":["bad.test"]}`)
 	write("devices", `{"devices":{"02:22:33:44:55:66":{"mode":"direct"}}}`)
-	if err := migrate(old, dest, "", false, true); err != nil || !missing(dest) {
+	if err := migrate(old, dest, "", false, true, false); err != nil || !missing(dest) {
 		t.Fatal("preview modified destination", err)
 	}
-	if err := migrate(old, dest, "", false, false); err != nil {
+	if err := migrate(old, dest, "", false, false, false); err != errPartial || !missing(dest) {
+		t.Fatal("unreviewed partial migration")
+	}
+	if err := migrate(old, dest, "", false, false, true); err != nil {
 		t.Fatal(err)
 	}
 	var m manager
@@ -277,7 +280,7 @@ func TestLegacyImport(t *testing.T) {
 	if slices.ContainsFunc(c.rules, func(r route) bool { return r.Action == "direct" }) {
 		t.Fatal("automatic bypass")
 	}
-	if migrate(old, dest, "", true, false) == nil || saveCatalog(dest, catalog{}, true) == nil {
+	if migrate(old, dest, "", true, false, true) == nil || saveCatalog(dest, catalog{}, true) == nil {
 		t.Fatal("overwritten catalog")
 	}
 	if m.openState(dest) != nil || m.book.active != c.active {
@@ -294,15 +297,15 @@ func TestLegacyImport(t *testing.T) {
 	}
 	mapping := filepath.Join(old, "map.json")
 	write("map", `{"02:22:33:44:55:66":"192.168.9.2","02:22:33:44:55:77":"192.168.9.2/32"}`)
-	if migrate(old, "", mapping, true, true) == nil {
+	if migrate(old, "", mapping, true, true, false) == nil {
 		t.Fatal("duplicate device mapping")
 	}
 	write("map", `{"02:22:33:44:55:66":"192.168.9.2"}`)
-	if migrate(old, dest+"2", mapping, true, false) != nil || m.openState(dest+"2") != nil || len(m.book.rules) != 5 || m.book.rules[0] != (route{"device", "192.168.9.2", "direct"}) {
+	if migrate(old, dest+"2", mapping, true, false, true) != nil || m.openState(dest+"2") != nil || len(m.book.rules) != 5 || m.book.rules[0] != (route{"device", "192.168.9.2", "direct"}) {
 		t.Fatal("explicit import")
 	}
 	write("settings", "{")
-	if migrate(old, dest+"3", "", false, false) == nil || !missing(dest+"3") {
+	if migrate(old, dest+"3", "", false, false, true) == nil || !missing(dest+"3") {
 		t.Fatal("invalid source")
 	}
 }

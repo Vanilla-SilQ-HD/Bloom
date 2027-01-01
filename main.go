@@ -39,7 +39,8 @@ func main() {
 	firewall := flag.String("firewall", "nft", "Linux LAN firewall: nft or iptables")
 	interval := flag.Duration("check-every", 45*time.Second, "HTTPS interval for automatic server selection (3s..1h)")
 	service := flag.Bool("service", false, "Linux service: put the access key and PID in the private -state directory")
-	legacy := flag.String("migrate", "", "import a local 0.2.x data directory into a new -state and exit")
+	legacy := flag.String("migrate", "", "import a local 0.2.x data directory or unencrypted .bloombackup into a new -state")
+	partial := flag.Bool("allow-partial", false, "accept the reported migration differences after reviewing -dry-run")
 	preview := flag.Bool("dry-run", false, "preview -install, -uninstall or -migrate without writing files")
 	install := flag.Bool("install", false, "install or update the independent router service")
 	uninstall := flag.Bool("uninstall", false, "remove the independent service and keep the catalog")
@@ -80,12 +81,16 @@ func main() {
 		return
 	}
 	if *legacy != "" {
-		if *service || migrate(*legacy, *stateDir, *mapping, *direct, *preview) != nil {
-			log.Fatal("Migration failed. Use readable 0.2.x files and a new private -state directory. Existing data was not replaced.")
+		err := migrate(*legacy, *stateDir, *mapping, *direct, *preview, *partial)
+		if errors.Is(err, errPartial) {
+			log.Fatal(err)
+		}
+		if err != nil {
+			log.Fatal("Migration failed. Use a 0.2.x data directory or a password-free .bloombackup and a new private -state directory. Existing data was not replaced.")
 		}
 		return
 	}
-	if *preview && !*install && !*uninstall || *direct || *mapping != "" {
+	if *preview && !*install && !*uninstall || *direct || *mapping != "" || *partial {
 		log.Fatal("Use -dry-run with installation, removal or migration. Use migration options only with -migrate.")
 	}
 	var layout serviceLayout

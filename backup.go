@@ -110,6 +110,10 @@ func (d *dashboard) backupAction(w http.ResponseWriter, r *http.Request, action 
 	deadline := time.Now().Add(90 * time.Second)
 	_ = controller.SetReadDeadline(deadline)
 	_ = controller.SetWriteDeadline(deadline)
+	if action == "migrate-preview" || action == "migrate" {
+		d.legacyAction(w, r, action, deadline)
+		return
+	}
 	var req backupRequest
 	limit := int64(4096)
 	if action != "backup" {
@@ -160,6 +164,11 @@ func (d *dashboard) backupAction(w http.ResponseWriter, r *http.Request, action 
 		reply(w, 200, object{"servers": len(c.servers), "sources": len(c.sources), "rules": len(c.rules), "direct": direct})
 		return
 	}
+	d.restoreCatalog(w, r, c, deadline, false)
+}
+
+func (d *dashboard) restoreCatalog(w http.ResponseWriter, r *http.Request, c catalog, deadline time.Time, migrating bool) {
+	m := d.manager
 	// Exclude an in-flight subscription response from the previous catalog.
 	if !m.feedLock.TryLock() {
 		reject(w, 409, "feed_busy")
@@ -183,6 +192,10 @@ func (d *dashboard) backupAction(w http.ResponseWriter, r *http.Request, action 
 	}
 	if m.store == nil {
 		c.options.Restore = false
+	}
+	if migrating && !m.book.importable() {
+		reject(w, 409, "migration_not_empty")
+		return
 	}
 	if code := m.commit(r.Context(), c); code != "" {
 		reject(w, 409, code)

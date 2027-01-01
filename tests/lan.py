@@ -19,6 +19,9 @@ from pathlib import Path
 
 SITE = "198.51.100.42"
 DNS = "198.51.100.53"
+BACKUP = "198.51.100.54"
+FAIL_DNS = "198.51.100.55"
+FAIL_DNS2 = "198.51.100.56"
 V6 = "2001:db8:2::1"
 CLIENT = "192.168.9.2"
 ROUTER = "192.168.9.1"
@@ -36,9 +39,13 @@ QUERY = (
 
 def answer(host, source):
     header = bytes.fromhex("b10081800001000100000000")
+    if host in (FAIL_DNS, FAIL_DNS2):
+        return bytes.fromhex("b10081820001000000000000") + QUERY[12:]
     record = bytes.fromhex("c00c00010001000000050004")
     # The answer identifies both the resolver and whether it saw the client directly.
     code = 53 if host == source == DNS else 1 if host == ROUTER else 42
+    if host == source == BACKUP:
+        code = 54
     return header + QUERY[12:] + record + socket.inet_aton(f"192.0.2.{code}")
 
 
@@ -82,6 +89,8 @@ def exchange(proto, host, port):
                 reply = receive(s, tcp)
                 if not reply:
                     return "blocked"
+                if reply == answer(FAIL_DNS, FAIL_DNS):
+                    return "servfail"
                 assert reply[:-4] == answer(DNS, DNS)[:-4]
                 return socket.inet_ntoa(reply[-4:])
             if proto.startswith("http:"):
@@ -223,11 +232,14 @@ def provider(cert, key):
     run(f"ip -6 addr add {V6}/64 dev eth0 nodad")
     run("ip route add 192.168.9.0/24 via 10.77.0.2")
     run("ip -6 route add 2001:db8:1::/64 via 2001:db8:2::2")
-    for host in (SITE, DNS, FEED):
+    for host in (SITE, DNS, BACKUP, FAIL_DNS, FAIL_DNS2, FEED):
         run(f"ip addr add {host}/32 dev lo")
     echo(SITE, [443, 8000, 53])
     echo(PEER, [8000])
     echo(DNS, [53])
+    echo(BACKUP, [53])
+    echo(FAIL_DNS, [53])
+    echo(FAIL_DNS2, [53])
     serve(IPv6((V6, 8000), Echo))
     web("127.0.0.1", 21443, cert, key, target=True)
     web(SITE, 7443, cert, key)
@@ -255,7 +267,13 @@ def provider(cert, key):
                 "protocol": "freedom",
                 "settings": {
                     "firewall": [
-                        {"action": "allow", "ip": [SITE + "/32", DNS + "/32"]},
+                        {
+                            "action": "allow",
+                            "ip": [
+                                host + "/32"
+                                for host in (SITE, DNS, BACKUP, FAIL_DNS, FAIL_DNS2)
+                            ],
+                        },
                         {"action": "block"},
                     ]
                 },
@@ -512,6 +530,64 @@ def exercise(backend, folder):
                     check(proto, dest, 53, "192.0.2.53")
             check("udp", SITE, 443, f"{SITE} {SITE}")
 
+        def resolver_changes():
+            saved = run("ip -4 rule show")
+            assert (
+                request("dns", 409, dns={"primary": DNS, "fallbacks": [DNS]})["error"]
+                == "bad_dns"
+            )
+            for parallel in (False, True):
+                settings = {
+                    "primary": FAIL_DNS,
+                    "fallbacks": [BACKUP],
+                    "parallel": parallel,
+                }
+                state = request("dns", dns=settings)
+                assert state["gateway"]["guarded"] and state["running"]
+                for proto in ("tcp", "udp"):
+                    for target in (SITE, ROUTER):
+                        check(proto, target, 53, "192.0.2.54")
+                assert request("state")["gateway"]["lastDNS"] == BACKUP
+                assert request("reconnect")["gateway"]["guarded"]
+                check("udp", ROUTER, 53, "192.0.2.54")
+            request("dns", dns={"primary": FAIL_DNS, "fallbacks": [FAIL_DNS2]})
+            for proto in ("tcp", "udp"):
+                for target in (SITE, ROUTER):
+                    check(proto, target, 53, "servfail")
+            assert not request("state")["gateway"].get("lastDNS")
+            assert request("dns", dns={"primary": BACKUP})["gateway"]["dns"] == BACKUP
+            check("udp", SITE, 53, "192.0.2.54")
+            # Fail the save after Xray has already switched to the new relay.
+            # The private file check must reject the change even as root.
+            catalog = folder / "data" / "catalog.json"
+            original = catalog.read_bytes()
+            catalog.chmod(0o640)
+            try:
+                rejected = request(
+                    "dns", 409, dns={"primary": DNS, "fallbacks": [BACKUP]}
+                )
+                assert rejected["error"] == "dns_failed"
+            finally:
+                catalog.chmod(0o600)
+            assert catalog.read_bytes() == original
+            restored = request("state")
+            assert restored["running"] and restored["gateway"]["guarded"]
+            assert restored["gateway"]["dns"] == BACKUP
+            for proto in ("tcp", "udp"):
+                check(proto, ROUTER, 53, "192.0.2.54")
+            assert request("dns", dns={"primary": DNS})["gateway"]["dns"] == DNS
+            assert request("quic", blockQUIC=True)["blockQUIC"]
+            check("udp", SITE, 443, "blocked")
+            check("udp", SITE, 8000, f"{SITE} {SITE}")
+            assert not request("quic", blockQUIC=False)["blockQUIC"]
+            assert saved == run("ip -4 rule show")
+            tunnel()
+            print(
+                backend,
+                "protected DNS change, single and total failure, fallback, rollback, reconnect and UDP/443 OK",
+                flush=True,
+            )
+
         # Duplicate address detection for the automatic link-local address
         # can delay the first neighbor advertisement on a fresh veth.
         for _ in range(5):
@@ -538,6 +614,7 @@ def exercise(backend, folder):
             assert request("connect")["gateway"]["guarded"]
             tunnel()
             policies()
+            resolver_changes()
             check("tcp", V6, 8000, "blocked")
             print(
                 backend, "TLS, HTTPS feed, LAN TCP/UDP, DNS, IPv6 guard OK", flush=True
@@ -574,6 +651,7 @@ def exercise(backend, folder):
             assert request("connect")["running"]
             tunnel()
             assert not request("disconnect")["gateway"]["guarded"]
+            assert request("reconnect", 409)["error"] == "not_running"
             direct()
         with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
             request = api(bloom)

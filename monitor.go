@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net"
+	"slices"
 	"time"
 )
 
@@ -75,19 +76,21 @@ func (c catalog) candidate(cursor int) (*profile, int) {
 	if active == nil {
 		return nil, 0
 	}
-	for i, p := range c.servers {
-		if p != active {
-			continue
-		}
-		for n := 0; n < len(c.servers); n++ {
-			offset := (cursor + n) % len(c.servers)
-			other := c.servers[(i+1+offset)%len(c.servers)]
-			if other.Key != active.Key && other.Source == active.Source {
-				return other, offset + 1
+	start := slices.Index(c.servers, active)
+	var candidates []*profile
+	for _, favorite := range []bool{true, false} {
+		for i := 1; i < len(c.servers); i++ {
+			other := c.servers[(start+i)%len(c.servers)]
+			if other.Source == active.Source && other.Favorite == favorite {
+				candidates = append(candidates, other)
 			}
 		}
 	}
-	return nil, 0
+	if len(candidates) == 0 {
+		return nil, 0
+	}
+	i := cursor % len(candidates)
+	return candidates[i], i + 1
 }
 
 // Verify a standby in a separate loopback process. The current LAN routing

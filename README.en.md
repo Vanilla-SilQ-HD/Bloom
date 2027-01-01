@@ -4,7 +4,7 @@
 
 Bloom manages VLESS servers, subscriptions and traffic for individual apps or a dedicated network. The Go service and English and Russian dashboard build from this branch without Bloom Router archives. Traffic goes through a separate [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) process.
 
-**Preview `0.3.0-preview.1`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place.
+**Preview `0.3.0-preview.2`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place.
 
 ![Bloom server list with a REALITY profile selected](docs/desktop-en.png)
 
@@ -36,6 +36,7 @@ Signing out ends the dashboard session. To stop the proxy, click **Disconnect**.
 - **Subscription** fetches a public HTTPS URL directly from the device running Bloom. The provider can see the device's external IP. Bloom rejects redirects, local addresses and special-use ranges. Only add trusted sources. You can have up to 16 subscriptions. Click **Refresh** to fetch an update.
 - Search servers, filter by subscription and switch while connected. Switching restarts Xray and interrupts existing connections. If startup or the configured HTTPS check fails, Bloom tries to restart the previous profile. Without `-probe-url` the check only covers the local listener.
 - Failed refreshes preserve the old list. If the active server has changed or disappeared, switch or disconnect before refreshing. Providers manage entries in subscriptions. Removing a subscription removes only its own servers.
+- Star a server and choose the **Favorites** filter. Automatic selection tries favorites in the same group first. Click the pencil to rename a server. Clear the name to restore the original. You can hide an unselected subscription server if the subscription has other servers. To bring back hidden entries, click **Show hidden servers on refresh** and refresh the subscription.
 
 ## Options and storage
 
@@ -71,9 +72,17 @@ For iptables, replace `nft` with `iptables`. When the kernel supports IPv6, ip6t
 
 [Router dashboard in the isolated lab](docs/lan-en.png)
 
+### DNS changes and reconnection
+
+In **Network and DNS**, set the primary DNS IPv4 address and up to three backups. Settings saved in the dashboard or imported from a backup take priority over the initial `-dns` value. Use addresses reachable from the VPN server. With one resolver, Xray handles TCP and UDP requests.
+
+With backups configured, Bloom sends queries using [DNS over TCP](https://www.rfc-editor.org/rfc/rfc7766) through its local [SOCKS5](https://www.rfc-editor.org/rfc/rfc1928) connection to the VPN. A timeout, connection error or `SERVFAIL` triggers the next resolver. `NXDOMAIN` ends the search. Parallel mode sends every query to the first two resolvers at once. Both see the requested name. If both fail, the remaining resolvers are tried in order. If all fail, the client gets `SERVFAIL` or a timeout. These requests never fall back to the system resolver. The dashboard shows the last responding server.
+
+**Reconnect**, DNS changes and toggling **Block UDP/443** restart the active connection with LAN protection in place. Existing connections may be interrupted. If startup or the configured HTTPS check fails after a settings change, Bloom attempts to restore the previous configuration. The HTTPS check alone cannot confirm DNS availability. The UDP/443 block takes precedence over direct exceptions. QUIC on other ports is unaffected.
+
 ## Install on OpenWrt or Keenetic with Entware
 
-The standalone `bloom-next` service leaves the Bloom 0.2.x installation in place. Back up your existing settings. If you want to migrate them, follow the instructions below **before installing**. Before enabling LAN mode, stop the old service, disable its startup and make sure its rules and event handlers are inactive. The installer will refuse LAN mode if it finds standard startup entries for 0.2.x.
+The standalone `bloom-next` service keeps separate settings. Back up your 0.2.x installation. For a command-line migration, follow the instructions below **before installing**. An empty dashboard can import a legacy export after installation. Before enabling LAN mode, stop the old service, disable its startup and make sure its rules and event handlers are inactive. The installer will refuse LAN mode if it finds standard startup entries for 0.2.x.
 
 Use a trusted archive. The installer checks the selected program against `dist/SHA256SUMS`. Verify the archive’s origin separately. You need root, `sh`, `awk`, `sed`, `sha256sum`, an executable filesystem and enough space for installation and rollback. For GitHub downloads, check the router clock and system trust roots.
 
@@ -107,18 +116,47 @@ sh install-next.sh --uninstall
 
 Removal stops the service and keeps `catalog.json`. This file still contains secrets and the saved connection state. Reinstalling can resume a previously active connection. Click **Disconnect** before removing Bloom to prevent this.
 
-## Import from 0.2.x
+## Moving from Bloom 0.2.x
 
-Use a local copy of the data from a stopped 0.2.x service. The example uses `/etc/bloom` for OpenWrt. On Entware substitute `/opt/etc/bloom` and `/opt/etc/bloom-next`. If a catalog or a `next` service already exists, use a fresh destination for a test import.
+Use this comparison with [0.2.6 for Keenetic and Entware](https://github.com/Vanilla-SilQ-HD/Bloom/tree/518b58c9b83b18df92e855344b77a449708c73e4) to plan a trial. Keep your working 0.2.x installation if you rely on a feature in the last column.
+
+| Feature | What next imports | What to review |
+| --- | --- | --- |
+| Servers | VLESS TCP/raw, TLS and REALITY, custom names, favorites, hidden entries and the selected server | Unsupported transports are skipped. Select a server manually if the previous choice is ambiguous |
+| Subscriptions | Cached servers and public HTTPS URLs | Refresh manually. Schedules, device IDs, usage data and provider branding are excluded |
+| Rules | Block and VPN rules for domains and IPv4. Direct exceptions require a separate choice | Regional profiles, built-in lists and sections are unavailable. Other LAN traffic uses the VPN by default |
+| Devices | Rules for reserved IPv4 addresses using your MAC address mapping | Review quotas, individual servers, linked profiles and per-device ISP DNS |
+| Network | A primary DNS server, up to three backups, parallel queries and UDP/443 blocking | LAN mode intercepts port 53 and blocks IPv6 forwarding. Hosts entries, AntiDPI, multiplexing and automatic bypass settings are excluded |
+| Startup and access | Language and the startup connection preference. The browser language selection takes priority | Connect manually the first time. The dashboard has a new key. Legacy passwords, terminal access, scheduled reboots and automatic updates are excluded |
+
+### Before switching
+
+1. Keep the old installer and a protected backup. Use a separate copy for migration. Open password-protected legacy backups in 0.2.x.
+2. Check the copy on your computer in the new dashboard or use `--dry-run`. An export lets you do this while the production router continues to operate.
+3. Before switching services, keep local console access and isolate clients. Normal forwarding may be open while both services are off. Stop 0.2.x, disable its startup and check for leftover rules and WAN handlers. Save them for rollback. Run only one LAN interceptor at a time.
+
+### Using the dashboard
+
+Choose **Import from Bloom 0.2.x** in an empty installation. Select a `.bloombackup` file of up to 8 MiB exported **without a password** from the old dashboard. The file contains readable credentials. Use the dashboard locally or through SSH and delete the temporary copy after checking the import. To avoid a plaintext export, use the stopped service's data directory on the command line.
+
+The [import preview](docs/migration-en.png) shows what will be imported, DNS settings, direct destinations and omissions. Direct exceptions are skipped by default. A partial import requires a separate acknowledgment. The confirmation is valid once, for ten minutes, for the reviewed file, direct routing choice and current session. If the dashboard already has data, use a separate state directory. Without `-state` the changes last only until Bloom stops.
+
+### Using the command line
+
+Check the data **before installing** the `next` service. Use a local copy of the stopped 0.2.x directory or the absolute path to a password-free export. On Entware substitute `/opt/etc/bloom` and `/opt/etc/bloom-next`. For device rules, reserve each address in DHCP first. Add `-device-map /root/devices-map.json` to both commands with a mapping such as `{"02:22:33:44:55:66":"192.168.9.2"}`. To allow direct access, add `-import-direct` to both commands.
 
 ```sh
 sh install-next.sh --migrate /etc/bloom -state /etc/bloom-next --dry-run
 sh install-next.sh --migrate /etc/bloom -state /etc/bloom-next
 ```
 
-- Bloom reads `subscriptions.json` and, if present, `selection.json`, `settings.json`, `routing.json` and `devices.json`. It imports supported VLESS links, cached public HTTPS subscriptions, names, selection, language, IPv4 DNS and the connection startup preference. Check the selected server if the original one could not be imported. A language chosen in the browser takes priority. An explicit `-dns` overrides the imported resolver.
-- Review the skip counts first. The importer stays offline, leaves the VPN disconnected, preserves source files and refuses to replace an existing `catalog.json`. It skips encrypted backups, the old dashboard password, system lists, update jobs and incompatible profiles.
-- For device rules, add `-device-map /root/devices-map.json` to both commands. Reserve the address in DHCP first. A sample file contains `{"02:22:33:44:55:66":"192.168.9.2"}`. Explicit exceptions to VPN routing require `-import-direct` and are skipped by default. Review the rule order before connecting.
+With `partial=true` the write is refused. If you accept all reported differences, add `-allow-partial` to the second command. The importer reads `subscriptions.json` and, if present, `selection.json`, `settings.json`, `routing.json` and `devices.json`. It leaves source files intact, makes no subscription requests and refuses to replace an existing `next` catalog or service.
+
+### Verification and rollback
+
+The VPN stays off after import. Verify the server, DNS and rule order. Device rules come first, followed by block, VPN and direct rules. Connect manually. Check the public IP, DNS and expected routes from a separate client. Save an encrypted `.bloom` backup. Also make a backup before upgrading a previous `next` build. Older builds may reject the new catalog fields.
+
+To return to 0.2.x, isolate clients, click **Disconnect**, run `sh install-next.sh --uninstall` and check that the `bloom-next` rules and startup handlers are gone. Restore the 0.2.x startup entries and event handlers, start it with its original data and check connectivity. Keep the separate `bloom-next` directory out of the 0.2.x data directory.
 
 ## Routing and recovery
 
@@ -150,7 +188,7 @@ To resume direct access, click **Disconnect** or **Remove block**. If the servic
 
 ## Backups and updates
 
-**Create backup** saves servers, subscription credentials, rules and recovery settings to a `.bloom` file. Use a separate password of at least 12 characters and at most 256 bytes. The format uses AES‑256‑GCM and PBKDF2‑HMAC‑SHA256 with 600,000 iterations and a random salt. Keep the password separately. The live `catalog.json` stays unencrypted. Backups exclude the dashboard key, Xray, service files and service configuration.
+**Create backup** saves servers, favorites, aliases, hidden entries, subscription credentials, DNS, UDP/443 blocking, rules and recovery settings to a `.bloom` file. Use a separate password of at least 12 characters and at most 256 bytes. The format uses AES‑256‑GCM and PBKDF2‑HMAC‑SHA256 with 600,000 iterations and a random salt. Keep the password separately. The live `catalog.json` stays unencrypted. Backups exclude the dashboard key, Xray, service files and service configuration.
 
 **Restore** first shows counts of servers, subscriptions, rules and direct exceptions. Disconnect the VPN before replacing the catalog. After confirmation, review the rules, connect manually and enable automatic server selection again if needed. Without `-state`, restored data stays in memory only. Use the 0.2.x importer for legacy data.
 
@@ -188,7 +226,7 @@ npm ci --prefix tests --ignore-scripts
 npm --prefix tests test
 ```
 
-The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers subscriptions, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. The browser test checks both languages and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
+The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers subscriptions, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. DNS coverage includes sequential and parallel queries and failure of all configured resolvers. The browser test covers both languages, previewing, canceling and confirming a legacy import, favorites and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
 
 ```sh
 export BLOOM_TEST_APP="$PWD/dist/bloom-next-linux-x86_64"
