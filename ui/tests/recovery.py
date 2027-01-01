@@ -31,7 +31,7 @@ def wait_for_uplink(router, address):
                  "cat /var/run/bloom-wan4 /var/run/bloom-wan4.pid 2>/dev/null; nft list tables; exit 1")
 
 
-def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=False):
+def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=False, on_down=None):
     """Keep sending before, during and after the outage, including through any service restart."""
     stop = threading.Event()
     lock = threading.Lock()
@@ -93,6 +93,8 @@ def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=F
                 wait(time.monotonic(), 20)
                 router.shell("ifdown wan && sleep 3 && ! ip route show | grep -q '^default via'")
                 lost = time.monotonic()
+                if on_down is not None:
+                    on_down()
                 with lock:
                     baseline = counts.copy()
                 while True:

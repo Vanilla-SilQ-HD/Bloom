@@ -15,7 +15,8 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   mkdir -p "$stage/ui/tests" "$stage/ui/outputs/release"
   cp ../VERSION "$stage/"
   cp tests/fixtures.py tests/router.py tests/traffic.py tests/probes.py tests/startup.py \
-    tests/port-watch.sh tests/stress.py tests/recovery.py tests/tls_peer.py tests/conflict.py "$stage/ui/tests/"
+    tests/port-watch.sh tests/stress.py tests/recovery.py tests/tls_peer.py tests/conflict.py \
+    tests/auto_wan.py "$stage/ui/tests/"
   cp -R outputs/fixtures "$stage/ui/outputs/"
   arch=${BLOOM_TEST_ARCH:-x86_64}
   cp outputs/release/install.sh outputs/release/SHA256SUMS outputs/release/bloom-"$arch"-fork-*.tar.gz \

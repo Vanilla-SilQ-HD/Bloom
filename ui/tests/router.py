@@ -608,11 +608,15 @@ def exercise(router, current):
     print("Uninstall preserved settings and removed service and interception rules")
 
 
-def main(startup=False, stress=0, outage=0, conflict=False):
+def main(startup=False, stress=0, outage=0, conflict=False, auto=None):
     fixtures.stage(router=True, offline=True)
     version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d\.\d\.\d", version) and version > fixtures.PREVIOUS
-    taps = traffic.setup(diagnostics=True, second_tunnel=bool(stress), tls=startup)
+    peers = None
+    if auto:
+        import auto_wan
+        peers = auto_wan.Peers(failover=auto == "failover")
+    taps = traffic.setup(diagnostics=True, second_tunnel=bool(stress), tls=startup, auto=peers)
     with tempfile.TemporaryDirectory(prefix="bloom-openwrt-") as temp:
         disk = Path(temp) / "router.img"
         # OpenWrt appends its own metadata after the single gzip stream.
@@ -631,6 +635,9 @@ def main(startup=False, stress=0, outage=0, conflict=False):
                 from conflict import exercise_conflict
                 exercise_conflict(router, version)
                 result = f"port conflict {version}"
+            elif peers:
+                auto_wan.exercise(router, version, peers)
+                result = f"Auto {auto} {version}"
             else:
                 exercise(router, version)
                 result = f"{fixtures.PREVIOUS} -> {version}"
@@ -651,6 +658,7 @@ if __name__ == "__main__":
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--startup", action="store_true")
     mode.add_argument("--port-conflict", action="store_true")
+    mode.add_argument("--auto", choices=("keep", "failover"))
     mode.add_argument("--stress", type=int, metavar="SECONDS")
     cli.add_argument("--outage", type=int, default=0, metavar="SECONDS")
     args = cli.parse_args()
@@ -658,4 +666,4 @@ if __name__ == "__main__":
         cli.error("--outage requires --stress")
     if args.stress is not None and not 0 < args.outage < args.stress <= 28800:
         cli.error("specify 0 < --outage < --stress <= 28800 seconds")
-    main(args.startup, args.stress or 0, args.outage, args.port_conflict)
+    main(args.startup, args.stress or 0, args.outage, args.port_conflict, args.auto)

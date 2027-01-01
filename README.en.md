@@ -35,6 +35,8 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 
 **If an app still does not receive replies** after a WAN change, wait for the link to return and select **Reconnect**. In 0.2.4, select the active row again in **Servers**.
 
+Keep **Kill Switch** enabled to prevent direct traffic. The `bloom on` command restarts the service. With Kill Switch off, traffic can bypass the VPN during a manual restart.
+
 <details>
 <summary>Where to reconnect on a phone if the VPN check fails</summary>
 

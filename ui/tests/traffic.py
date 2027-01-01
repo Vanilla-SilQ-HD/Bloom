@@ -176,9 +176,13 @@ class Endpoint(socketserver.BaseRequestHandler):
                         kind = read(1)[0]
                         if kind == 1:
                             host = socket.inet_ntoa(read(4))
-                        elif kind == 2 and port == 80 and read(read(1)[0]) == b"cp.cloudflare.com":
-                            # Bloom sends a GET /generate_204 through VLESS to check connectivity.
-                            host = "cp.cloudflare.com"
+                        elif kind == 2 and port == 80:
+                            # The network monitor and Auto use different HTTP checks.
+                            # These are names inside VLESS. Never resolve or forward them.
+                            host = read(read(1)[0])
+                            if host != b"cp.cloudflare.com" and not (
+                                    host == b"www.gstatic.com" and hasattr(self.server, "auto_probe")):
+                                return
                         else:
                             return
                     else:
@@ -220,6 +224,8 @@ class Endpoint(socketserver.BaseRequestHandler):
                 first = conn.makefile("rb").readline(1024)
                 if not first.startswith((b"GET ", b"HEAD ")):
                     return
+                if host == b"www.gstatic.com" and not first.startswith(b"GET /generate_204 HTTP/1."):
+                    return
                 observe(first, tunnel, host, port)
                 if b" /demo " in first or b" /demo/" in first:
                     if tunnel and host != SITE:
@@ -234,6 +240,8 @@ class Endpoint(socketserver.BaseRequestHandler):
                 else:
                     response = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
                 conn.sendall(header + response)
+                if host == b"www.gstatic.com":
+                    self.server.auto_probe.set()
             except (OSError, EOFError):
                 return
 
@@ -276,7 +284,7 @@ def check_udp_streams():
             assert read_exact(sock, len(expected)) == expected, "Incomplete UDP stream"
 
 
-def setup(*, diagnostics=False, second_tunnel=False, tls=False):
+def setup(*, diagnostics=False, second_tunnel=False, tls=False, auto=None):
     if not __debug__ or os.geteuid() != 0 or int(open("/proc/self/uid_map").read().split()[2]) != 1:
         raise RuntimeError("Use unshare -Urn python3 tests/router.py")
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
@@ -306,10 +314,14 @@ def setup(*, diagnostics=False, second_tunnel=False, tls=False):
             for port in (443, 19090):
                 serve((UDP6 if ":" in host else socketserver.ThreadingUDPServer)((host, port), Datagram))
             serve((TCP6 if ":" in host else socketserver.ThreadingTCPServer)((host, 80), Endpoint))
-        serve(socketserver.ThreadingTCPServer((TUNNEL, 8443), Endpoint))
-        if second_tunnel:
+        if second_tunnel or auto is not None:
             ip("addr", "add", SECOND_TUNNEL + "/32", "dev", "lo")
-            serve(socketserver.ThreadingTCPServer((SECOND_TUNNEL, 8443), Endpoint))
+        if auto is not None:
+            auto.start()
+        else:
+            serve(socketserver.ThreadingTCPServer((TUNNEL, 8443), Endpoint))
+            if second_tunnel:
+                serve(socketserver.ThreadingTCPServer((SECOND_TUNNEL, 8443), Endpoint))
         check_dns_stream()
         check_udp_streams()
         if tls:

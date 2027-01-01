@@ -237,6 +237,10 @@ jobs:
         if: needs.build.outputs.full == 'true' && matrix.arch == 'x86_64'
         timeout-minutes: 10
         run: sh ui/tests/router.sh --port-conflict
+      - name: Recover the original UDP flows on a second Auto server after WAN loss
+        if: needs.build.outputs.full == 'true' && matrix.arch == 'x86_64'
+        timeout-minutes: 10
+        run: sh ui/tests/router.sh --auto failover
 
   publish:
     name: Publish stable fork release

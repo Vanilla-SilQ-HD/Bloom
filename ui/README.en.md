@@ -84,6 +84,9 @@ BLOOM_TEST_ARCH=aarch64 sh tests/router.sh
 sh tests/router.sh --startup
 BLOOM_TEST_ARCH=aarch64 sh tests/router.sh --startup
 sh tests/router.sh --port-conflict
+sh tests/router.sh --auto keep
+sh tests/router.sh --auto failover
+BLOOM_TEST_ARCH=aarch64 BLOOM_TEST_KILL_SWITCH=1 sh tests/router.sh --auto failover
 ```
 
 Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
@@ -129,6 +132,13 @@ Bloom reopens local VPN ports when it applies new rules. If a port is busy while
 Bloom leaves the process that owns the port running. If the port stays busy, temporary protection ends. Traffic may then go directly to the internet if Kill Switch is off. Keep Kill Switch on, run `netstat -lntup` on the router to identify the service and select **Reconnect** after resolving the conflict.
 
 In the [dedicated test](tests/conflict.py), a temporary `uhttpd` process inside the virtual router claims `127.0.0.1:12345` during a rule change. The test checks that the VPN recovers after the port is released, the new blocking rule works and no tagged requests reach WAN directly during the switch. The full GitHub Actions workflow runs this test on x86-64.
+
+<a id="auto-wan"></a>
+### Automatic server selection after a WAN change
+
+The [Auto mode test](tests/auto_wan.py) uses one subscription with two local VLESS servers. In `keep` mode, both stay available. In `failover` mode, the test stops the first server during the WAN outage before starting the second one. A successful test therefore requires a change of server. Full GitHub Actions runs include this case on x86‑64.
+
+The simulated tunnel answers `GET /generate_204` for `www.gstatic.com` locally. The test verifies Auto mode, the subscription, DNS and Kill Switch settings, identifies the server from the response through the VPN and checks all eight original UDP ports. It then verifies manual disconnect. Both modes disable automatic connection at boot. Kill Switch defaults to off. Set `BLOOM_TEST_KILL_SWITCH=1` to test with it enabled.
 
 <a id="stress"></a>
 ### Server switching and WAN recovery
