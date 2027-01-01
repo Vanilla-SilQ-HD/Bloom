@@ -6,6 +6,8 @@ This unofficial fork updates the Russian and English dashboard in the [Bloom Rou
 
 ## GitHub Actions
 
+Ordinary pushes also run the [two Entware tests](#entware) for Keenetic in isolated Linux networks and QEMU.
+
 The [workflow](../.github/workflows/build.yml) checks changes to `ui/`, `install.sh`, `VERSION`, the root `.gitattributes` and the workflow itself. Pull requests to `main` build and verify packages. To test a branch manually, use **Actions → Build Bloom UI 2 → Run workflow**.
 
 Every build checks six archives on Windows x64 with Python 3.15.3, the [pinned Zopfli wheel](requirements-ci.txt), Node.js 24 and the locked version of Terser. The `Bloom-<version>` artifact is retained for 14 days.
@@ -91,9 +93,9 @@ BLOOM_TEST_ARCH=aarch64 BLOOM_TEST_KILL_SWITCH=1 sh tests/router.sh --auto failo
 
 Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
 
-The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.4, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
+The router test boots OpenWrt 24.10.2 in QEMU with separate LAN and WAN networks, procd and nftables. It checks the upgrade from 0.2.5, rejection of a damaged archive, recovery from a password-protected backup and reboot. To reproduce a race, the test delays the first nftables operation in the guest and connects while DNS settings are being saved. System `nft` and `ip` stay unchanged. A LAN client checks HTTP routing through three DNS changes, manual routing rules, disconnect, service stop and uninstall. A local VLESS server answers requests inside the isolated network.
 
-For an active VPN upgrade with Kill Switch and DNS interception enabled, the installer creates a temporary `bloom_upgrade_<PID>` table if the old version lacks `dns_guard`. The installer deletes the table on exit. The port 53 entry expires after ten minutes even if the installer is killed. The test first confirms a healthy VPN on 0.2.4, then makes the VPN endpoint unavailable while installing 0.2.5. It checks hashes for the binary, init script, hotplug hook and helpers after automatic rollback. The original password, subscription and DNS settings must still work. It then verifies a successful upgrade.
+For an active VPN upgrade with Kill Switch and DNS interception enabled, the installer creates a temporary `bloom_upgrade_<PID>` table if the old version lacks `dns_guard`. The installer deletes the table on exit. The port 53 entry expires after ten minutes even if the installer is killed. The test first confirms a healthy VPN on 0.2.5, then makes the VPN endpoint unavailable while installing 0.2.6. It checks hashes for the binary, init script, hotplug hook and helpers after automatic rollback. The original password, subscription and DNS settings must still work. It then verifies a successful upgrade.
 
 Use `--startup` to run the [clean install checks](tests/startup.py) in a separate isolated network. They cover two connections, WAN loss and a new address, cold boot using a server hostname, a failed startup DNS lookup and a manual disconnect. The [local VLESS/TLS endpoint](tests/tls_peer.py) generates two certificates for the same name. The client must reject the replacement certificate and complete a real TLS handshake with the certificate pinned in the test profile (`pinSHA256`), including after reboot. This verifies explicit trust in the test certificate. Public CA chains and external providers are outside this test.
 
@@ -175,15 +177,32 @@ sh /tmp/port-watch.sh watch
 
 The command waits for the first conflict. To inspect the current state once, run `sh /tmp/port-watch.sh snapshot`. Press Ctrl+C to stop waiting. The script leaves settings unchanged and sends no reports over the network. Review program names and port numbers before sharing the output.
 
+## Entware
+
+In 0.2.6 the [Keenetic handler](entware/wan.sh) receives [wan.d and ifipchanged.d](https://support.keenetic.com/hero/kn-1012/en/42407-opkg-component-description.html) events from NDM. It compares IPv4 addresses of default-route interfaces and checks `/proc/net/tcp` for connections owned by Bloom. It keeps the last address while the default route is missing. Both MIPS byte orders are supported without requiring `netstat -p`. Asuswrt-Merlin installations skip these hooks.
+
+Before `reload`, temporary rules block forwarding through the current uplinks and incoming DNS queries. If connections remain on a vanished address, the handler rechecks the PID, selection, settings and firewall before calling `bloom on`. Once the new process, TPROXY interception, route and both local listeners are present, it removes its own rules. Temporary `ipset` entries expire after 90 seconds even if the worker dies. This guard covers the recovery window only. Enable Kill Switch for ongoing protection against server outages.
+
+Use x86-64 Linux, Python 3.12+, `bubblewrap`, `qemu-user-static`, `busybox`, `iproute2`, `iptables-legacy` and `ipset`. The kernel must support user and network namespaces, veth, TPROXY and IP sets. After building, run these commands from `ui`.
+
+```sh
+python3 tests/fixtures.py
+python3 -Bu tests/entware_qemu.py /usr/bin
+timeout 150 unshare -Urn python3 -Bu tests/entware.py
+timeout 150 unshare -Urn python3 -Bu tests/entware.py --kill-switch
+```
+
+The [service test](tests/entware_qemu.py) simulates `opkg`, runs the installer in dry-run mode, stages files in a private `/opt` and starts MIPSEL, MIPS and ARM64 programs with QEMU user mode. It checks passwords, both languages, shutdown and restart with port 8090 occupied. The [network test](tests/entware.py) uses the x86-64 installer and service, real Netfilter, separate LAN, router and ISP networks and a local VLESS peer. The Kill Switch case upgrades a password-protected 0.2.5 install. Four address changes, including a WAN outage, cover four active and four idle UDP sockets, HTTP, UDP/443, DNS over TCP and UDP, a third-party firewall rule and manual disconnection. Delaying reinsertion of the `BLOOM_PRE` rule makes transient forwarding gaps observable. This IPv4 test simulates NDM without hardware offload or KeeneticOS firmware.
+
 ## Versioning and publication
 
-1. Set [VERSION](../VERSION) without a prefix, for example `0.2.5`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
+1. Set [VERSION](../VERSION) without a prefix, for example `0.2.6`. The embedded five-byte literal requires three single-digit components separated by dots. The build rejects other lengths. A version bump changes all six archives, so rebuild, test and refresh the reference hashes before packaging.
 2. Inspect `outputs/release/`. The `work/release.py` script copies six verified archives under versioned fork names without changing their bytes, then adds `install.sh` and `SHA256SUMS`. The manifest contains seven entries. No digital signature is provided.
-3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.5`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
+3. After checking `main`, create a separate tag matching `VERSION`, for example `v0.2.6`. Pushing this tag **publishes the files in a public GitHub Release**. Branch pushes and manual builds do not create releases.
 
 The built-in updater compares versions using `vX.Y.Z` tags. The installer also recognizes the legacy `bloom-v0.1.0` tag. Run the new `install.sh` once to migrate from that release to fork updates.
 
-To include release notes in Russian and English on GitHub, add `ui/releases/<version>.md` as in [0.2.5](releases/0.2.5.md). If the file is absent, the workflow uses the standard installation text.
+To include release notes in Russian and English on GitHub, add `ui/releases/<version>.md` as in [0.2.6](releases/0.2.6.md). If the file is absent, the workflow uses the standard installation text.
 
 The tag must point to the current tip of `main`. The workflow rejects downgrades and does not overwrite existing releases. Only the publish job receives `contents: write`.
 

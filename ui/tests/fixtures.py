@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1] / "outputs" / "fixtures"
 ARCH = os.getenv("BLOOM_TEST_ARCH", "x86_64")
 if ARCH not in ("x86_64", "aarch64"):
     raise ValueError(f"Unknown test architecture: {ARCH}")
-PREVIOUS = "0.2.4"
+PREVIOUS = "0.2.5"
 BASELINE = ROOT / ("previous-" + PREVIOUS) / ARCH
 RELEASE = f"https://github.com/Vanilla-SilQ-HD/Bloom/releases/download/v{PREVIOUS}/"
 OPENWRT = "https://downloads.openwrt.org/releases/24.10.2/targets/x86/64/"
@@ -21,11 +21,11 @@ MODULES = OPENWRT + "kmods/6.6.93-1-1745ebad77278f5cdc8330d17a3f43d6/"
 IMAGE = "openwrt-24.10.2-x86-64-generic-ext4-combined.img.gz"
 PREVIOUS_FILES = {
     f"bloom-{ARCH}-fork-{PREVIOUS}.tar.gz": {
-        "x86_64": "1427dfc081eea6680e67a0f590afd306430fea08a462f8c7e0bc593a77c12fce",
-        "aarch64": "d023058d24c4ce2f08f3a8648f1a7aa23736150ecc404a6ed81f798e3f7c4620",
+        "x86_64": "3ce04f8fbfb33f57308b0144f41b98333bc79083c716b3d8a6d18021924bc5c5",
+        "aarch64": "3d647570113144bf73feb50ae3a8f66baf11042fba777a8c7df91879104bda89",
     }[ARCH],
-    "install.sh": "d580c47568d256640e026a4cf6c733dfdcce0b6dce9bf8b547cbbbd76ec774af",
-    "SHA256SUMS": "f44b9cfa0b064929b549bd267b0c075378a1a4521698e3d237ccc1f9684a05cf",
+    "install.sh": "c4a584328a1e9e5f60664ee1582b45687118e702b9f61c2d7b4060738c06c2fe",
+    "SHA256SUMS": "4e2b113bbcba5d52e98114a66ac310ce11459a082a7ba09bf9e11acaf56bd123",
 }
 ROUTER_FILES = {
     IMAGE: "e6c906efee992a2c7a2029a1c8ba688933066da92251696734fe70dbad17696d",

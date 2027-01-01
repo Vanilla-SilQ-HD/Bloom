@@ -123,6 +123,14 @@ printf '{"autoUpdate":false,"language":"en"}\n' > /opt/etc/bloom/settings.json
 printf '{"latest":{"url":"https://github.com/Loretiks/bloom-router/releases/tag/v9.9.9"}}\n' > /opt/etc/bloom/update-state.json
 sh /release/install.sh --arch x86_64 --local "/release/$pkg" -y >log 2>&1 || { cat log; exit 1; }
 test "$(cat /opt/share/bloom/fork-version)" = "$version"
+wan=/opt/etc/ndm/wan.d/90-bloom.sh
+addr=/opt/etc/ndm/ifipchanged.d/90-bloom.sh
+test -x "$wan" && test -x "$addr"
+cmp "$wan" "$addr"
+"$wan" stop
+"$addr" hook
+sleep 2
+test ! -e /opt/var/run/bloom-daemon.pid
 test "$(cat /opt/etc/bloom/settings.json)" = '{"autoUpdate":false,"language":"en"}'
 test ! -e /opt/etc/bloom/update-state.json
 test "$(/opt/sbin/bloom version | cut -d' ' -f2)" = "$version"
@@ -137,7 +145,9 @@ echo '# previous hook' >> "$hook"
 echo '# previous init' >> /opt/etc/init.d/S99bloom
 echo previous > /opt/share/bloom/fork-version
 echo previous > /opt/etc/bloom/panel-password
-sha256sum "$hook" /opt/etc/init.d/S99bloom /opt/sbin/bloom /opt/share/bloom/* /opt/etc/bloom/* > /tmp/original
+echo '# previous WAN' >> "$wan"
+echo '# previous address' >> "$addr"
+sha256sum "$hook" "$wan" "$addr" /opt/etc/init.d/S99bloom /opt/sbin/bloom /opt/share/bloom/* /opt/etc/bloom/* > /tmp/original
 failed_upgrade() {
   if sh /release/install.sh --arch x86_64 --local "/release/$pkg" -y >log 2>&1; then
     echo "Expected failed upgrade" >&2
@@ -153,7 +163,7 @@ failed_upgrade 'Обновление отменено до замены файл
 rm tools/df
 cat >tools/cp <<'COPY'
 #!/bin/sh
-if [ "$2" = /opt/etc/ndm/netfilter.d/90-bloom.sh ]; then
+if [ "$2" = /opt/etc/ndm/ifipchanged.d/90-bloom.sh ]; then
   echo damaged > "$2"
   echo damaged > /opt/etc/bloom/settings.json
   exit 1
@@ -163,5 +173,11 @@ COPY
 chmod +x tools/cp
 failed_upgrade 'восстановлены прежние файлы и настройки Bloom'
 echo "Entware rollback and low storage checks passed"
+rm tools/cp
+sh /release/install.sh --uninstall -y >log 2>&1 || { cat log; exit 1; }
+test ! -e "$addr"
+test ! -e "$wan"
+test ! -e "$hook"
+test -f /opt/etc/bloom/panel-password
 echo "Installer checks passed for Bloom $version"
 TEST

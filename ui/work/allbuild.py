@@ -31,9 +31,12 @@ for name in ['app.js','index.html','i18n/en.json']:
 (work/'before/ui').mkdir(parents=True,exist_ok=True)
 (work/'before/ui/app.js').write_bytes(ref.original['app.js'][2])
 
-def openwrt_service(archive):
-    # Keep both script replacements within their original tar blocks.
-    # Entware uses S99bloom and never installs the OpenWrt helpers.
+def services(archive):
+    # Keep replacements inside their original blocks. The two platforms
+    # install different helpers and share only the uninstaller.
+    ndm = "usr/share/bloom/entware/wan.sh"
+    wan = Path("entware/wan.sh").read_bytes()
+    check(wan.startswith(b"#!/bin/sh\n") and b"\r" not in wan, ndm)
     helpers = {name: Path("openwrt", name).read_bytes()
                for name in ("ip", "nft", "boot-guard", "bootstrap", "uplink", "killall")}
     for name, body in helpers.items():
@@ -81,7 +84,20 @@ def openwrt_service(archive):
         check(event.count(idle) == 1, "unexpected VPN-off check")
         event = event.replace(idle, b'/etc/bloom/selection.json && '
                               b'{ /usr/share/bloom/route-bin/uplink start; exit 0; }')
-        changes = [(hook, event), (init, script)]
+        entware = tf.getmember("usr/share/bloom/entware/S99bloom")
+        service = tf.extractfile(entware).read()
+        start = b'\trm -f "$STOPPING"\n'
+        check(service.count(start) == 1, "unexpected S99bloom start")
+        service = service.replace(start, start + b'\twan=/opt/etc/ndm/wan.d/90-bloom.sh\n'
+                                  b'\t[ ! -x "$wan" ] || "$wan" init\n')
+        uninstall = tf.getmember("usr/share/bloom/uninstall.sh")
+        removal = tf.extractfile(uninstall).read()
+        netfilter = b'/opt/etc/ndm/netfilter.d/90-bloom.sh'
+        check(removal.count(netfilter) == 1 and ndm not in tf.getnames(), "unexpected NDM files")
+        removal = removal.replace(netfilter, netfilter + b' /opt/etc/ndm/wan.d/90-bloom.sh'
+                                  b' /opt/etc/ndm/ifipchanged.d/90-bloom.sh')
+        changes = sorted([(hook, event), (init, script), (entware, service), (uninstall, removal)],
+                         key=lambda item: item[0].offset)
         end = tf.offset
         check(not any(archive[end:]), "unexpected tar trailer")
         names = tf.getnames()
@@ -100,6 +116,7 @@ def openwrt_service(archive):
     with tarfile.open(fileobj=packaged, mode="a:", format=tarfile.USTAR_FORMAT) as tf:
         entries = [(directory, tarfile.DIRTYPE, b"")]
         entries.extend((directory + "/" + key, tarfile.REGTYPE, data) for key, data in helpers.items())
+        entries.append((ndm, tarfile.REGTYPE, wan))
         for name, kind, body in entries:
             entry = tarfile.TarInfo(name)
             entry.type, entry.mode, entry.mtime, entry.size = kind, 0o755, init.mtime, len(body)
@@ -112,7 +129,8 @@ def openwrt_service(archive):
             check(tf.extractfile(member.name).read() == body, member.name)
             check(packed[cursor:member.offset] == archive[cursor:member.offset], "unexpected tar change")
             cursor = member.offset_data + (member.size + 511) // 512 * 512
-        check(packed[cursor:end] == archive[cursor:end], "unexpected change outside OpenWrt scripts")
+        check(packed[cursor:end] == archive[cursor:end], "unexpected change outside service scripts")
+        check(tf.extractfile(ndm).read() == wan, ndm)
         for key, data in helpers.items():
             check(tf.extractfile(directory + "/" + key).read() == data, key)
     return packed
@@ -146,7 +164,7 @@ def build(arch):
         check(after[i:i+len(old)]==new,f'{arch}: version at {i:#x}')
         restored[b+i:b+i+len(old)]=old
     check(restored==tar,'changes outside UI, version or updater repository')
-    packed=openwrt_service(output)
+    packed=services(output)
     target.write_bytes(gzip.compress(packed,compresslevel=9,mtime=0))
     archive=target.read_bytes()
     check(gzip.decompress(archive)==packed,arch)

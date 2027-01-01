@@ -1,5 +1,6 @@
 /install.sh text eol=lf
 /ui/openwrt/* text eol=lf
+/ui/entware/* text eol=lf
 /ui/tests/*.sh text eol=lf
 /VERSION text eol=lf
 /.github/workflows/*.yml text eol=lf

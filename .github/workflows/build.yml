@@ -181,9 +181,22 @@ jobs:
         working-directory: ui
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bubblewrap qemu-user-static
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            bubblewrap qemu-user-static busybox iproute2 iptables ipset
           google-chrome --version
           npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise Entware services on MIPSEL, MIPS and ARM64
+        timeout-minutes: 5
+        run: python3 -Bu ui/tests/entware_qemu.py /usr/bin
+      - name: Test WAN changes with and without Kill Switch on isolated Entware networks
+        timeout-minutes: 6
+        run: |
+          python3 ui/tests/fixtures.py
+          for module in iptable_filter iptable_nat iptable_mangle xt_TPROXY xt_set ip_set_hash_net ip_set_hash_ip; do
+            sudo modprobe "$module"
+          done
+          sudo timeout -k 5 150 unshare -Urn python3 -Bu ui/tests/entware.py
+          sudo timeout -k 5 150 unshare -Urn python3 -Bu ui/tests/entware.py --kill-switch
       - name: Check login, both languages, screens and all resources on x86-64
         run: sh ui/tests/dashboard.sh x86_64
       - name: Reuse the same browser and QEMU installation for the other five binaries

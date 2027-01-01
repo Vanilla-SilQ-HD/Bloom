@@ -312,6 +312,7 @@ if [ "$UNINSTALL" = 1 ]; then
 		[ "$MERLIN" = 1 ] && merlin_hooks remove
 		if [ "$PLATFORM" = entware ]; then
 			rm -f /opt/sbin/bloom /opt/sbin/bloom-off /opt/etc/init.d/S99bloom /opt/etc/ndm/netfilter.d/90-bloom.sh \
+				/opt/etc/ndm/wan.d/90-bloom.sh /opt/etc/ndm/ifipchanged.d/90-bloom.sh \
 				/opt/var/run/bloom.pid /opt/var/run/bloom-daemon.pid /opt/var/run/bloom.stopping
 			rm -rf /opt/share/bloom /tmp/bloom
 		else
@@ -927,7 +928,8 @@ snapshot() {
 			set -- "$@" "$SHARE/merlin-hook.sh"
 			for hook in $MERLIN_HOOKS; do set -- "$@" "/jffs/scripts/$hook"; done
 		else
-			set -- "$@" /opt/etc/ndm/netfilter.d/90-bloom.sh
+			set -- "$@" /opt/etc/ndm/netfilter.d/90-bloom.sh /opt/etc/ndm/wan.d/90-bloom.sh \
+				/opt/etc/ndm/ifipchanged.d/90-bloom.sh "$SHARE/wan4"
 		fi
 	else
 		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
@@ -1073,7 +1075,7 @@ lan_ip_entware() {
 entware_copy() {
 	E="$X/usr/share/bloom/entware"
 	mkdir -p /opt/sbin "$SHARE" /opt/etc/init.d "$DATA" /opt/var/run /opt/var/log || return 1
-	[ "$MERLIN" = 1 ] || mkdir -p /opt/etc/ndm/netfilter.d || return 1
+	[ "$MERLIN" = 1 ] || mkdir -p /opt/etc/ndm/netfilter.d /opt/etc/ndm/wan.d /opt/etc/ndm/ifipchanged.d || return 1
 	# Переносом, а не копией: распаковано на тот же /opt — второй копии программы (23 МБ) место не нужно.
 	mv -f "$X/usr/bin/bloom" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN" || return 1
 	for f in geoip.dat geosite.dat arch restore.sh uninstall.sh; do
@@ -1086,6 +1088,12 @@ entware_copy() {
 		merlin_hooks install || return 1
 	else
 		cp "$E/netfilter.sh" /opt/etc/ndm/netfilter.d/90-bloom.sh && chmod 755 /opt/etc/ndm/netfilter.d/90-bloom.sh || return 1
+		for hook in /opt/etc/ndm/wan.d/90-bloom.sh /opt/etc/ndm/ifipchanged.d/90-bloom.sh; do
+			# Keep local installation of pre-0.2.6 archives possible.
+			rm -f "$hook" || return 1
+			[ -f "$E/wan.sh" ] || continue
+			cp "$E/wan.sh" "$hook" && chmod 755 "$hook" || return 1
+		done
 	fi
 	cp "$E/bloom-off" /opt/sbin/bloom-off && chmod 755 /opt/sbin/bloom-off || return 1
 	chmod 700 "$DATA"

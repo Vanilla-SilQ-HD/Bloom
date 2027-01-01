@@ -22,6 +22,14 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 - Built-in profile names, diagnostic messages and list descriptions follow the dashboard language. Custom profiles keep their original names.
 - Version 0.2.1 clarifies 12 more messages in both languages. The Kill Switch description distinguishes a VPN failure from a manual disconnect. DNS diagnostics now take the VPN connection state into account.
 
+## 0.2.6 · Keenetic with Entware (beta)
+
+After a WAN IPv4 change, existing UDP sessions could stop receiving replies even after DNS recovered. Bloom now handles KeeneticOS events in `wan.d` and `ifipchanged.d`. If Bloom still has connections bound to a vanished address, it asks the service to reconnect first. It restarts the service only if those connections persist. Routine firewall refreshes and a manual disconnect do not turn the VPN on.
+
+Internet and DNS access may pause briefly during recovery. You may need to sign in again after a restart. Automatic recovery requires `iptables` with TPROXY, `ipset` with timeouts and access to `/proc`. If the temporary firewall cannot be installed, Bloom skips the restart. In that case select **Reconnect** once the network is back.
+
+The service was tested in QEMU on MIPSEL, MIPS and ARM64. Network tests use [an isolated Linux lab](ui/README.en.md#entware) with simulated NDM events. A physical Keenetic has yet to be tested. The download links below still point to the published 0.2.5 packages.
+
 ## Changes in 0.2.5
 
 - On OpenWrt, Bloom now [recovers existing UDP traffic](ui/README.en.md#wan-udp) when a VPN connection is still bound to a previous WAN IPv4 address. Leave the VPN on while the connection recovers. A service restart may briefly interrupt other connections and require you to sign in again. If you switched the VPN off, it stays off.
@@ -126,7 +134,7 @@ From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2
 
 [GitHub Actions](.github/workflows/build.yml) compares all six archives against the [reference hashes](ui/reference-sha256.txt). Full runs check both languages in Chrome on all six dashboard binaries, including sign-in, navigation, updates and all 256 assets. Branch pushes outside `main` run shorter checks. Automatic publication needs a matching tag and a successful full run. See the [build and release guide](ui/README.en.md).
 
-Two virtual routers running OpenWrt 24.10.2 (x86-64 and ARM64) test the upgrade from 0.2.4, backup recovery, reboot and uninstall. A LAN client sends HTTP, UDP and DNS traffic to an isolated test network. The test records delivery at both the simulated provider and the local VLESS server. It checks IPv6 blocking, DNS changes, loss of the VPN server and Kill Switch during a reboot or service stop. Physical routers and external VPN providers are outside the scope of these tests. The tests also check rollback when the VPN health check fails and a VLESS/TLS connection with an explicitly pinned test certificate.
+Two virtual routers running OpenWrt 24.10.2 (x86-64 and ARM64) test the upgrade from 0.2.5, backup recovery, reboot and uninstall. A LAN client sends HTTP, UDP and DNS traffic to an isolated test network. The test records delivery at both the simulated provider and the local VLESS server. It checks IPv6 blocking, DNS changes, loss of the VPN server and Kill Switch during a reboot or service stop. Physical routers and external VPN providers are outside the scope of these tests. The tests also check rollback when the VPN health check fails and a VLESS/TLS connection with an explicitly pinned test certificate.
 
 During the [switching test](ui/README.en.md#stress), the client keeps sending requests while the router changes VPN servers, DNS and rules. The test takes the WAN link down and checks that the tunnel recovers when the router gets a new IP address. For a longer run, you can set the test duration and outage length independently. Four active and four idle UDP sockets must receive replies again on their original ports, both with and without Kill Switch.
 

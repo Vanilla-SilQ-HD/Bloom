@@ -284,17 +284,17 @@ def check_udp_streams():
             assert read_exact(sock, len(expected)) == expected, "Incomplete UDP stream"
 
 
-def setup(*, diagnostics=False, second_tunnel=False, tls=False, auto=None):
+def setup(*, diagnostics=False, second_tunnel=False, tls=False, auto=None, link=tap):
     if not __debug__ or os.geteuid() != 0 or int(open("/proc/self/uid_map").read().split()[2]) != 1:
         raise RuntimeError("Use unshare -Urn python3 tests/router.py")
     lan_net = os.open("/proc/self/ns/net", os.O_RDONLY)
-    client = tap("client", CLIENT)
+    client = link("client", CLIENT)
     ip("route", "add", "default", "via", LAN)
     ip("-6", "addr", "add", CLIENT6 + "/64", "dev", "client", "nodad")
     ip("-6", "route", "add", "default", "via", LAN6)
     os.unshare(os.CLONE_NEWNET)
     try:
-        provider = tap("provider", PROVIDER)
+        provider = link("provider", PROVIDER)
         for address in (SITE, TUNNEL, REMOTE_DNS, SECOND_DNS):
             ip("addr", "add", address + "/32", "dev", "lo")
         if diagnostics:
