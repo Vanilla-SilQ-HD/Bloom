@@ -253,8 +253,10 @@ js=swap(js,"function netprobeSec(np){if(!np||!np.last)return'';",
         "function netprobeSec(np){if(!np?.last)return recentFailures();")
 ru,nojs=pair('D39')
 html=swap(unpack('index.html'),planned['D39'][3],ru+'<br><span lang="en">'+nojs+'</span>')
-# Leave the fixed server picker clear of Reconnect on short phone screens.
+# Allow subscription values to wrap. Keep Reconnect clear of the fixed picker.
 html=swap(html,'</head>',"""<style>
+.stats{align-items:start;gap:8px}
+.stat strong{white-space:normal}
 .hint,.hint__acts{max-width:min(360px,100%)}
 .hint [data-dns]{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .home:has(.hb){gap:12px}
@@ -308,6 +310,6 @@ for name,raw in files.items():
     p=folder/'ui'/name
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_bytes(raw)
-    gz=zopfli.gzip.compress(raw,numiterations=12)
+    gz=zopfli.gzip.compress(raw,numiterations=25 if name=='index.html' else 12)
     print(name,len(raw),len(gz),original[name][1],original[name][1]-len(gz))
     (folder/(p.name+'.gz')).write_bytes(gz)

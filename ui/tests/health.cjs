@@ -266,5 +266,24 @@ module.exports = async function checkHealth(page, lang, origin, shot) {
     assert.equal(stops,conflict==='changed'?1:2);
   }
   console.log(lang,'Manual off during startup, newer session, retry limit and rapid connect/stop OK');
+  // The text can cross the column divider even when the page itself fits.
+  Object.assign(state.subscriptions[0],{kind:'subscription',usage:{download:19750184101}});
+  await page.reload();
+  const stats=page.locator('.home .stats');
+  await stats.waitFor();
+  await page.evaluate(()=>document.fonts.ready);
+  for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    const fits=await stats.evaluate(row=>{
+      const [expiry,traffic]=[...row.querySelectorAll('strong')].map(node=>{
+        const range=document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect();
+      });
+      return expiry.width>0&&traffic.width>0&&expiry.left>=0&&expiry.right<traffic.left&&traffic.right<=innerWidth;
+    });
+    assert(fits,'Subscription values overlap or are clipped at '+width+'px');
+  }
+  console.log(lang,'Mobile subscription values fit both columns');
   console.log(lang,'VPN reachability and disconnect OK');
 };
