@@ -13,12 +13,19 @@ import (
 // Keys are opaque and local. The VLESS UUID, REALITY parameters and feed URL
 // are never used as API identifiers.
 type connection struct {
+	transport                                                                 string
+	options                                                                   transportOptions
 	address, id, sni, security, flow, pbk, shortID, fingerprint, spider, alpn string
 	port                                                                      int
 }
 
 func (p *profile) identity() connection {
-	return connection{strings.ToLower(p.Address), p.id, strings.ToLower(p.SNI), p.Security, p.Flow, p.pbk, p.shortID, p.fingerprint, p.spider, p.alpn, p.Port}
+	return connection{
+		transport: p.Transport, options: p.options, address: strings.ToLower(p.Address),
+		id: p.id, sni: strings.ToLower(p.SNI), security: p.Security, flow: p.Flow,
+		pbk: p.pbk, shortID: p.shortID, fingerprint: p.fingerprint,
+		spider: p.spider, alpn: p.alpn, port: p.Port,
+	}
 }
 
 // Keep a hidden provider entry hidden across refreshes without retaining its URL.
@@ -26,22 +33,28 @@ func (p *profile) identity() connection {
 func (p *profile) marker() string {
 	key := p.identity()
 	s := strings.Join([]string{key.address, strconv.Itoa(key.port), key.id, key.sni, key.security, key.flow, key.pbk, key.shortID, key.fingerprint, key.spider, key.alpn}, "\x00")
+	// Older catalogs already contain markers for TCP. Keep their exact bytes.
+	if key.transport != "tcp" {
+		s += "\x00" + strings.Join([]string{key.transport, key.options.host, key.options.path, key.options.service, key.options.mode}, "\x00")
+	}
 	value := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(value[:])
 }
 
 type sourceInfo struct {
-	RefreshHours  int    `json:"refreshHours"`
-	ProviderHours int    `json:"providerHours,omitempty"`
-	NextRefresh   int64  `json:"nextRefresh,omitempty"`
-	LastError     string `json:"lastError,omitempty"`
-	Refreshing    bool   `json:"refreshing,omitempty"`
-	Hidden        int    `json:"hidden,omitempty"`
-	Key           string `json:"key"`
-	Host          string `json:"host"`
-	Count         int    `json:"count"`
-	Updated       int64  `json:"updated"`
-	Skipped       int    `json:"skipped"`
+	FailedReasons skipReasons `json:"failedReasons,omitzero"`
+	Reasons       skipReasons `json:"reasons,omitzero"`
+	RefreshHours  int         `json:"refreshHours"`
+	ProviderHours int         `json:"providerHours,omitempty"`
+	NextRefresh   int64       `json:"nextRefresh,omitempty"`
+	LastError     string      `json:"lastError,omitempty"`
+	Refreshing    bool        `json:"refreshing,omitempty"`
+	Hidden        int         `json:"hidden,omitempty"`
+	Key           string      `json:"key"`
+	Host          string      `json:"host"`
+	Count         int         `json:"count"`
+	Updated       int64       `json:"updated"`
+	Skipped       int         `json:"skipped"`
 }
 type subscription struct {
 	sourceInfo
@@ -67,8 +80,9 @@ type catalog struct {
 	vpnList        []string
 }
 type change struct {
-	Added   int `json:"added"`
-	Skipped int `json:"skipped"`
+	Reasons skipReasons `json:"reasons,omitzero"`
+	Added   int         `json:"added"`
+	Skipped int         `json:"skipped"`
 }
 type command struct {
 	Schedule      *feedSchedule  `json:"schedule,omitempty"`
@@ -164,6 +178,7 @@ func (c *catalog) addManual(items []*profile, activate bool, result *change) str
 	for _, p := range items {
 		if keys[p.identity()] != "" {
 			result.Skipped++
+			result.Reasons.Duplicate++
 			continue
 		}
 		p.Key = token()
@@ -216,6 +231,7 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 		for _, p := range items {
 			if slices.Contains(src.hidden, p.marker()) {
 				result.Skipped++
+				result.Reasons.Hidden++
 				continue
 			}
 			filtered = append(filtered, p)
@@ -243,6 +259,7 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 	src.Count = len(items)
 	src.clearRetry()
 	src.Skipped = result.Skipped
+	src.Reasons = result.Reasons
 	src.Updated = time.Now().Unix()
 	c.chooseFirst()
 	return ""

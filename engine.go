@@ -396,9 +396,9 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 				return status{}, code
 			}
 		}
-		items, delta.Skipped, code = parseFeed(content)
+		items, delta, code = parseFeed(content)
 		if code != "" {
-			return status{}, code
+			return status{Changed: &delta}, code
 		}
 	}
 	m.mu.Lock()

@@ -184,6 +184,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s, code := d.manager.execute(r.Context(), action, *body)
 	if code != "" {
+		if s.Changed != nil && s.Changed.Skipped > 0 {
+			reply(w, 409, object{"error": code, "reasons": s.Changed.Reasons})
+			return
+		}
 		reject(w, 409, code)
 		return
 	}

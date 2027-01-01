@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -33,6 +34,17 @@ RU_IP = "77.88.55.55"
 TELEGRAM_IP = "149.154.167.51"
 APP = os.environ["BLOOM_TEST_APP"]
 XRAY = os.environ["BLOOM_TEST_XRAY"]
+TRANSPORTS = [
+    ("ws", "tls", ""),
+    ("httpupgrade", "tls", ""),
+    ("grpc", "tls", "gun"),
+    ("grpc", "tls", "multi"),
+    ("grpc", "reality", "gun"),
+    ("xhttp", "tls", "packet-up"),
+    ("xhttp", "tls", "stream-up"),
+    ("xhttp", "tls", "stream-one"),
+    ("xhttp", "reality", "auto"),
+]
 TIMEOUT = 0.65
 QUERY = (
     bytes.fromhex("b10001000001000000000000") + b"\x05bloom\x04test\x00\x00\x01\x00\x01"
@@ -300,6 +312,39 @@ def provider(cert, key):
         f"vless://{ident}@{PEER}:8443?security=tls&sni=wrong.test#Bad-TLS\n"
     )
     web(FEED, 7443, cert, key, feed)
+    variants = []
+    for port, (network, security, mode) in enumerate(TRANSPORTS, 8450):
+        inbound = xray_inbound(
+            port, {"id": ident}, security, tls if security == "tls" else reality
+        )
+        stream = inbound["streamSettings"]
+        stream["network"] = network
+        params = {"type": network, "security": security, "sni": "example.com"}
+        if security == "reality":
+            params.update(pbk=public, sid="23aa")
+        elif network in ("ws", "httpupgrade") or mode in ("multi", "stream-up"):
+            params["fp"] = "chrome"
+        if network == "grpc":
+            stream["grpcSettings"] = {"serviceName": "bloom.lab"}
+            params.update(serviceName="bloom.lab", authority="edge.test", mode=mode)
+        else:
+            stream[network + "Settings"] = {
+                "path": "/private-route",
+                "host": "edge.test",
+            }
+            params.update(path="/private-route", host="edge.test")
+            if network == "xhttp":
+                params.update(mode=mode)
+            if network == "ws":
+                params.update(path="/private-route?ed=2048")
+        config["inbounds"].append(inbound)
+        variants.append(
+            f"vless://{ident}@{PEER}:{port}?{urllib.parse.urlencode(params)}#Route-{port}"
+        )
+    # Keep the working XHTTP endpoint and change only the certificate name.
+    stream_up = variants[TRANSPORTS.index(("xhttp", "tls", "stream-up"))]
+    variants.append(stream_up.replace("sni=example.com", "sni=wrong.test"))
+    web(FEED, 7444, cert, key, "\n".join(variants))
     with process(
         [XRAY, "run", "-format", "json", "-c", "stdin:"],
         stdin=subprocess.PIPE,
@@ -364,7 +409,12 @@ def api(p, state=None):
             reply = c.getresponse()
             raw = reply.read().decode()
             assert (
-                "/feed/private" not in raw and "vless://" not in raw and key not in raw
+                "/feed/private" not in raw
+                and "vless://" not in raw
+                and key not in raw
+                and "private-route" not in raw
+                and "bloom.lab" not in raw
+                and "edge.test" not in raw
             )
             result = json.loads(raw)
             assert reply.status == expected, (action, reply.status, result.get("error"))
@@ -675,6 +725,48 @@ def exercise(backend, folder):
                 break
         direct()
         print(backend, "baseline and local services OK", flush=True)
+        # A separate, nonpersistent catalog keeps the three failover fixtures
+        # below unchanged while exercising the same LAN firewall and DNS path.
+        transient = cmd.copy()
+        start = transient.index("-state")
+        del transient[start : start + 2]
+        with process(transient, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom)
+            imported = request("subscribe", link=f"https://{FEED}:7444/feed/private")
+            *servers, bad_tls = imported["servers"]
+            for idx, (server, (network, security, mode)) in enumerate(
+                zip(servers, TRANSPORTS, strict=True)
+            ):
+                assert server["transport"] == network and server["security"] == security
+                assert server.get("transportMode", "") == mode
+                state = (
+                    request("select", id=server["key"]) if idx else request("connect")
+                )
+                assert (
+                    state["gateway"]["guarded"]
+                    and state["profile"]["key"] == server["key"]
+                )
+                tunnel()
+                print(
+                    backend,
+                    network,
+                    security,
+                    mode,
+                    "HTTPS, TCP, UDP and DNS OK",
+                    flush=True,
+                )
+            assert request("select", 409, id=bad_tls["key"])["error"] == "switch_failed"
+            restored = request("state")
+            assert restored["gateway"]["guarded"] and restored["running"]
+            assert restored["profile"]["key"] == servers[-1]["key"]
+            tunnel()
+            print(
+                backend,
+                "XHTTP invalid certificate rejected and previous route restored",
+                flush=True,
+            )
+            assert not request("disconnect")["gateway"]["guarded"]
+        assert before == run("ip -4 rule show")
         with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
             request = api(bloom)
             s = request("subscribe", link=f"https://{FEED}:7443/feed/private")

@@ -80,10 +80,39 @@ def exercise(name, emulator=None):
                 "&pbk=KQpbt6A1Zguxnq6a-7FaSE7VnBX-1H4_ubEKtsneH1w#Preview"
             )
             group = request("POST", "/api/import", 200, {"link": link + "\n" + reality})
-            assert group["changed"] == {"added": 1, "skipped": 1}
+            assert group["changed"] == {
+                "added": 1,
+                "skipped": 1,
+                "reasons": {"duplicate": 1},
+            }
             assert group["profile"]["security"] == "reality"
             state = request("POST", "/api/select", 200, {"id": original})
             assert state["profile"]["name"] == "Demo" and len(state["servers"]) == 2
+            variants = [
+                link.replace("type=tcp", "type=" + network)
+                for network in (
+                    "ws&path=%2Fsecret-path",
+                    "httpupgrade&host=secret-host.test",
+                    "grpc&serviceName=secret-service",
+                    "xhttp&mode=stream-up",
+                    "bad",
+                )
+            ]
+            result = request("POST", "/api/import", 200, {"link": "\n".join(variants)})
+            assert result["changed"] == {
+                "added": 4,
+                "skipped": 1,
+                "reasons": {"transport": 1},
+            }
+            assert [s["transport"] for s in result["servers"]] == [
+                "tcp",
+                "tcp",
+                "ws",
+                "httpupgrade",
+                "grpc",
+                "xhttp",
+            ]
+            assert "secret-" not in json.dumps(result)
             assert (
                 request("POST", "/api/subscribe", 409, {"link": "https://127.0.0.1/"})[
                     "error"

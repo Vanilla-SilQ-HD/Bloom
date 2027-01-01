@@ -43,9 +43,9 @@ func TestReality(t *testing.T) {
 func TestList(t *testing.T) {
 	text := "\ufeff# header\r\n" + sample + "\r\nss://not-supported\n" + realLink + "\n" + sample
 	for _, content := range []string{text, base64.StdEncoding.EncodeToString([]byte(text)), base64.RawURLEncoding.EncodeToString([]byte(text))} {
-		list, skipped, code := parseFeed(content)
-		if code != "" || len(list) != 2 || skipped != 2 {
-			t.Fatal(code, len(list), skipped)
+		list, result, code := parseFeed(content)
+		if code != "" || len(list) != 2 || result.Skipped != 2 || result.Reasons != (skipReasons{Protocol: 1, Duplicate: 1}) {
+			t.Fatal(code, len(list), result)
 		}
 	}
 	for _, input := range []string{"", "garbage", "vmess://a", "https://example.test", "AA==", strings.Repeat("X", maxFeed+1)} {

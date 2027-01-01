@@ -21,13 +21,14 @@ type diskServer struct {
 	Link     string `json:"link"`
 }
 type diskSource struct {
-	RefreshHours  int      `json:"refreshHours,omitempty"`
-	ProviderHours int      `json:"providerHours,omitempty"`
-	Hidden        []string `json:"hidden,omitempty"`
-	Key           string   `json:"key"`
-	URL           string   `json:"url"`
-	Updated       int64    `json:"updated"`
-	Skipped       int      `json:"skipped"`
+	Reasons       skipReasons `json:"reasons,omitzero"`
+	RefreshHours  int         `json:"refreshHours,omitempty"`
+	ProviderHours int         `json:"providerHours,omitempty"`
+	Hidden        []string    `json:"hidden,omitempty"`
+	Key           string      `json:"key"`
+	URL           string      `json:"url"`
+	Updated       int64       `json:"updated"`
+	Skipped       int         `json:"skipped"`
 }
 type diskCatalog struct {
 	Schedule       feedSchedule `json:"schedule,omitzero"`
@@ -71,7 +72,7 @@ func (data diskCatalog) restore() (catalog, error) {
 	}
 	for _, raw := range data.Sources {
 		u, ok := feedURL(raw.URL)
-		if !valid(raw.Key) || !ok || raw.Skipped < 0 || raw.Updated < 0 || raw.Updated > 253402300799 || !validOverride(raw.RefreshHours) || raw.ProviderHours < 0 || raw.ProviderHours > 168 {
+		if !valid(raw.Key) || !ok || !raw.Reasons.valid(raw.Skipped) || raw.Updated < 0 || raw.Updated > 253402300799 || !validOverride(raw.RefreshHours) || raw.ProviderHours < 0 || raw.ProviderHours > 168 {
 			return catalog{}, errState
 		}
 		if len(raw.Hidden) > maxServers {
@@ -82,7 +83,7 @@ func (data diskCatalog) restore() (catalog, error) {
 				return catalog{}, errState
 			}
 		}
-		c.sources = append(c.sources, subscription{sourceInfo: sourceInfo{Key: raw.Key, Host: u.Hostname(), Skipped: raw.Skipped, Updated: raw.Updated, Hidden: len(raw.Hidden), RefreshHours: raw.RefreshHours, ProviderHours: raw.ProviderHours}, url: raw.URL, hidden: raw.Hidden})
+		c.sources = append(c.sources, subscription{sourceInfo: sourceInfo{Key: raw.Key, Host: u.Hostname(), Skipped: raw.Skipped, Reasons: raw.Reasons, Updated: raw.Updated, Hidden: len(raw.Hidden), RefreshHours: raw.RefreshHours, ProviderHours: raw.ProviderHours}, url: raw.URL, hidden: raw.Hidden})
 	}
 	for _, raw := range data.Servers {
 		p, code := parseLink(raw.Link)
@@ -193,7 +194,7 @@ func (c catalog) snapshot() diskCatalog {
 		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link, Favorite: p.Favorite})
 	}
 	for _, s := range c.sources {
-		data.Sources = append(data.Sources, diskSource{Key: s.Key, URL: s.url, Updated: s.Updated, Skipped: s.Skipped, Hidden: s.hidden, RefreshHours: s.RefreshHours, ProviderHours: s.ProviderHours})
+		data.Sources = append(data.Sources, diskSource{Key: s.Key, URL: s.url, Updated: s.Updated, Skipped: s.Skipped, Reasons: s.Reasons, Hidden: s.hidden, RefreshHours: s.RefreshHours, ProviderHours: s.ProviderHours})
 	}
 	data.NeedsSelection, data.DNS, data.BlockQUIC = c.needsSelection, c.dns, c.blockQUIC
 	data.Region, data.VPNList = c.region, c.vpnList

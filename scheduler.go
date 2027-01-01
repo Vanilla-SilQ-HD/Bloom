@@ -67,6 +67,7 @@ func (c *catalog) setSchedule(cmd command) string {
 
 func (s *subscription) clearRetry() {
 	s.LastError = ""
+	s.FailedReasons = skipReasons{}
 	s.retryAfter = 0
 	s.attempts = 0
 }
@@ -113,7 +114,7 @@ func (m *manager) refreshDue(ctx context.Context, now time.Time) {
 	var items []*profile
 	delta := change{}
 	if code == "" {
-		items, delta.Skipped, code = parseFeed(doc.text)
+		items, delta, code = parseFeed(doc.text)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -133,7 +134,9 @@ func (m *manager) refreshDue(ctx context.Context, now time.Time) {
 		}
 	}
 	if code != "" {
-		m.book.source(id).retry(now, code)
+		src := m.book.source(id)
+		src.retry(now, code)
+		src.FailedReasons = delta.Reasons
 	}
 }
 

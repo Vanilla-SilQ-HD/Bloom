@@ -69,22 +69,23 @@ type legacyFiles struct {
 	}
 }
 type migrationStats struct {
-	Servers           int      `json:"servers"`
-	Sources           int      `json:"sources"`
-	Rules             int      `json:"rules"`
-	Direct            int      `json:"direct"`
-	Favorites         int      `json:"favorites"`
-	Hidden            int      `json:"hidden"`
-	Renamed           int      `json:"renamed"`
-	ServersSkipped    int      `json:"skippedServers"`
-	SourcesSkipped    int      `json:"skippedSources"`
-	DirectSkipped     int      `json:"skippedDirect"`
-	RulesSkipped      int      `json:"skippedRules"`
-	DevicesUnmapped   int      `json:"unmappedDevices"`
-	Warnings          []string `json:"warnings"`
-	RequiresSelection bool     `json:"requiresSelection"`
-	DNS               bool     `json:"dns"`
-	SuggestedRegion   string   `json:"suggestedRegion,omitempty"`
+	Reasons           skipReasons `json:"reasons,omitzero"`
+	Servers           int         `json:"servers"`
+	Sources           int         `json:"sources"`
+	Rules             int         `json:"rules"`
+	Direct            int         `json:"direct"`
+	Favorites         int         `json:"favorites"`
+	Hidden            int         `json:"hidden"`
+	Renamed           int         `json:"renamed"`
+	ServersSkipped    int         `json:"skippedServers"`
+	SourcesSkipped    int         `json:"skippedSources"`
+	DirectSkipped     int         `json:"skippedDirect"`
+	RulesSkipped      int         `json:"skippedRules"`
+	DevicesUnmapped   int         `json:"unmappedDevices"`
+	Warnings          []string    `json:"warnings"`
+	RequiresSelection bool        `json:"requiresSelection"`
+	DNS               bool        `json:"dns"`
+	SuggestedRegion   string      `json:"suggestedRegion,omitempty"`
 }
 
 func (s *migrationStats) warn(key string) {
@@ -119,7 +120,7 @@ func readJSONFile(path string, target any, optional bool) error {
 
 // Older exports may omit SNI or the display name. Index each preference
 // once, including the original display name before any local rename.
-type legacyKey struct{ host, port, id, sni, name string }
+type legacyKey struct{ host, port, id, sni, name, transport, path, service, httpHost string }
 type legacyLabels struct {
 	hidden, favorite, selected, conflict, matched bool
 	alias                                         string
@@ -146,8 +147,21 @@ func (src legacySource) labels(selected string, report *migrationStats) legacyIn
 			return &legacyLabels{}
 		}
 		k := legacyKey{host: strings.ToLower(parts[1]), port: parts[2], id: strings.ToLower(parts[3])}
+		k.transport = strings.ToLower(parts[4])
+		switch k.transport {
+		case "", "raw", "tls", "reality":
+			k.transport = "tcp"
+		case "splithttp":
+			k.transport = "xhttp"
+		}
 		if len(parts) > 5 {
 			k.sni = strings.ToLower(parts[5])
+		}
+		if len(parts) >= 9 {
+			k.path, k.service, k.httpHost = parts[6], parts[7], strings.ToLower(parts[8])
+		}
+		if k.path == "" && (k.transport == "ws" || k.transport == "httpupgrade" || k.transport == "xhttp") {
+			k.path = "/"
 		}
 		if len(parts) == 10 {
 			k.name = parts[9]
@@ -173,7 +187,12 @@ func (src legacySource) labels(selected string, report *migrationStats) legacyIn
 }
 
 func (index legacyIndex) match(p *profile) (labels legacyLabels) {
-	key := legacyKey{host: strings.ToLower(p.Address), port: strconv.Itoa(p.Port), id: p.id}
+	key := legacyKey{host: strings.ToLower(p.Address), port: strconv.Itoa(p.Port), id: p.id,
+		transport: p.Transport, path: p.options.path, service: p.options.service}
+	// In 0.2.x the last transport field is the HTTP host, never gRPC authority.
+	if p.Transport != "grpc" {
+		key.httpHost = p.options.host
+	}
 	for _, sni := range []string{"", strings.ToLower(p.SNI)} {
 		for _, name := range []string{"", p.Name} {
 			key.sni, key.name = sni, name
@@ -291,6 +310,7 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 			if !ok {
 				report.SourcesSkipped++
 				report.ServersSkipped += len(src.Servers)
+				report.Reasons.Source += len(src.Servers)
 				continue
 			}
 			for _, s := range c.sources {
@@ -317,6 +337,7 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 		} else if src.Kind != "single" {
 			report.SourcesSkipped++
 			report.ServersSkipped += len(src.Servers)
+			report.Reasons.Source += len(src.Servers)
 			continue
 		}
 		keys := manual
@@ -338,8 +359,10 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 			p, why := parseLink(s.RawLink)
 			if why != "" {
 				report.ServersSkipped++
+				report.Reasons.record(s.RawLink, why)
 				if source != nil {
 					source.Skipped++
+					source.Reasons.record(s.RawLink, why)
 				}
 				continue
 			}
@@ -363,6 +386,11 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 					c.server(id).Favorite = true
 				}
 				report.ServersSkipped++
+				report.Reasons.Duplicate++
+				if source != nil {
+					source.Skipped++
+					source.Reasons.Duplicate++
+				}
 				continue
 			}
 			if labels.conflict {
@@ -595,6 +623,9 @@ func migrate(dir, destination, mapping string, direct, preview, allowPartial boo
 		}
 	}
 	c, stats, err := legacy.convert(macs, direct)
+	if r := stats.Reasons; r != (skipReasons{}) {
+		fmt.Printf("Skipped by reason · protocol=%d security=%d transport=%d options=%d invalid=%d duplicate=%d source=%d\n", r.Protocol, r.Security, r.Transport, r.Options, r.Invalid, r.Duplicate, r.Source)
+	}
 	if err != nil {
 		return err
 	}

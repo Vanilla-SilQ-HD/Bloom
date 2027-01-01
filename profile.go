@@ -15,19 +15,22 @@ import (
 
 // Only the public part of a profile is returned to the dashboard.
 type endpoint struct {
-	Favorite bool   `json:"favorite,omitempty"`
-	Key      string `json:"key"`
-	Source   string `json:"source,omitempty"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	SNI      string `json:"sni"`
-	Security string `json:"security"`
-	Flow     string `json:"flow,omitempty"`
+	Favorite      bool   `json:"favorite,omitempty"`
+	Key           string `json:"key"`
+	Source        string `json:"source,omitempty"`
+	Name          string `json:"name"`
+	Address       string `json:"address"`
+	Port          int    `json:"port"`
+	SNI           string `json:"sni"`
+	Security      string `json:"security"`
+	Transport     string `json:"transport"`
+	TransportMode string `json:"transportMode,omitempty"`
+	Flow          string `json:"flow,omitempty"`
 }
 
 type profile struct {
 	endpoint
+	options                                 transportOptions
 	alias                                   string
 	id                                      string
 	link                                    string
@@ -80,7 +83,8 @@ func parseLink(link string) (*profile, string) {
 			return nil, "invalid_link"
 		}
 		switch k {
-		case "security", "type", "encryption", "sni", "headerType", "fp", "flow", "sid", "pbk", "spx", "alpn":
+		case "security", "type", "encryption", "sni", "headerType", "fp", "flow", "sid", "pbk", "spx", "alpn",
+			"host", "path", "mode", "serviceName", "authority", "extra":
 		default:
 			return nil, "unsupported"
 		}
@@ -89,8 +93,7 @@ func parseLink(link string) (*profile, string) {
 	if security != "tls" && security != "reality" {
 		return nil, "tls_required"
 	}
-	if q.Has("type") && q.Get("type") != "tcp" && q.Get("type") != "raw" ||
-		q.Has("encryption") && q.Get("encryption") != "none" ||
+	if q.Has("encryption") && q.Get("encryption") != "none" ||
 		q.Has("headerType") && q.Get("headerType") != "none" {
 		return nil, "unsupported"
 	}
@@ -146,6 +149,10 @@ func parseLink(link string) (*profile, string) {
 			}
 		}
 	}
+	if reason := p.parseTransport(q); reason != "" {
+		return nil, reason
+	}
+	p.TransportMode = p.options.mode
 	name := strings.TrimSpace(u.Fragment)
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 56 ||
 		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) != -1 {
@@ -166,7 +173,7 @@ func (p *profile) outbound(systemCA bool) object {
 	if p.Flow != "" {
 		settings["flow"] = p.Flow
 	}
-	stream := object{"network": "raw", "security": p.Security}
+	stream := p.streamSettings()
 	if p.Security == "reality" {
 		stream["realitySettings"] = object{"serverName": p.SNI, "fingerprint": p.fingerprint, "password": p.pbk, "shortId": p.shortID, "spiderX": p.spider}
 	} else {

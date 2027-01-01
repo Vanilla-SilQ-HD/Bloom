@@ -182,14 +182,12 @@
               id="link"
               required
               placeholder="vless://…"
-              maxlength="4096"
               autocomplete="off"
               spellcheck="false"
             />
             <textarea
               id="bulk"
               rows="3"
-              maxlength="524288"
               spellcheck="false"
               autocomplete="off"
               autocapitalize="off"
@@ -210,7 +208,10 @@
           ></small>
         </section>
       </div>
-      <div id="notice" role="status" aria-live="polite" hidden></div>
+      <div id="notice" role="status" aria-live="polite" hidden>
+        <span id="noticeTitle"></span>
+        <small id="skipSummary" hidden></small>
+      </div>
       <section id="library" class="diagnostics" hidden>
         <p id="selectNotice" role="status" data-i="chooseAgain" hidden></p>
         <div class="split">
@@ -224,6 +225,7 @@
         <div class="filters" id="filters">
           <input id="search" type="search" autocomplete="off" spellcheck="false" maxlength="128" />
           <select id="filter"></select>
+          <select id="transportFilter" hidden></select>
         </div>
         <div id="serverList"></div>
         <p id="noMatch" data-i="noMatch" hidden></p>

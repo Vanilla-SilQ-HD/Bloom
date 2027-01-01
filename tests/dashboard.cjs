@@ -79,6 +79,13 @@ async function exercise(url, key, shots) {
     assert.equal(await get('link').inputValue(), '');
     await click('single');
     const id = randomUUID();
+    const paste = (field, raw) =>
+      get(field).evaluate((input, value) => {
+        input.select();
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', value);
+        return !input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+      }, raw);
     const link =
       'vless://' +
       id +
@@ -106,7 +113,14 @@ async function exercise(url, key, shots) {
                 url: 'https://feed.example.org/private-token',
                 updateIntervalHours: 3,
                 providerIntervalHours: 6,
-                servers: [{ rawLink: link.replace('28443', '28444') }],
+                servers: [
+                  {
+                    rawLink: link
+                      .replace('28443', '28444')
+                      .replace('type=tcp', 'type=ws&path=%2Fstream-key'),
+                  },
+                  { rawLink: link.replace('type=tcp', 'type=unknown') },
+                ],
               },
             ],
             'selection.json': { subscriptionId: 'missing', wantOn: true },
@@ -136,6 +150,7 @@ async function exercise(url, key, shots) {
     await get('legacyReview').waitFor();
     assert(await get('legacySubmit').isDisabled());
     assert.match(await get('legacyWarnings').textContent(), /прямых исключений — 1/);
+    assert.match(await get('legacyWarnings').textContent(), /Несовместимый транспорт — 1/);
     assert(!(await get('legacyCounts').textContent()).includes('unused.test'));
     assert((await get('legacyCounts').textContent()).includes('9.9.9.9, 1.1.1.1'));
     await layout('migration-ru');
@@ -148,6 +163,7 @@ async function exercise(url, key, shots) {
     await click('legacySubmit');
     await get('legacyReview').waitFor();
     assert.match(await get('legacyResult').textContent(), /Direct rules · 1/);
+    assert.match(await get('legacyWarnings').textContent(), /Incompatible transport — 1/);
     assert((await get('legacyCounts').textContent()).includes('unused.test'));
     await layout('migration-en');
     await p.setViewportSize({ width: 320, height: 640 });
@@ -170,6 +186,8 @@ async function exercise(url, key, shots) {
     assert.equal(await p.locator('#legacyFile').inputValue(), '');
     assert(!(await p.locator('body').textContent()).includes('private-panel-value'));
     assert(!(await p.locator('body').textContent()).includes('private-token'));
+    assert(!(await p.locator('body').textContent()).includes('stream-key'));
+    assert.match(await get('sourceList').textContent(), /Несовместимый транспорт — 1/);
     await click('scheduleBtn');
     assert(!(await get('scheduleEnabled').isChecked()));
     const interval = p.locator('#sourceSchedules select');
@@ -192,6 +210,11 @@ async function exercise(url, key, shots) {
     await get('link').fill(link.replace('security=tls', 'security=none'));
     await p.locator('#import .submit').click();
     await p.getByText('Нужна ссылка', { exact: false }).waitFor();
+    assert(await paste('link', link + '\n' + link));
+    await get('notice').filter({ hasText: 'Скопировано несколько строк' }).waitFor();
+    assert(await paste('link', link + 'x'.repeat(4096)));
+    await get('notice').filter({ hasText: '4096 байт' }).waitFor();
+    assert.equal(await get('link').inputValue(), '');
     await get('link').fill(link);
     await p.locator('#import .submit').click();
     await get('saved').waitFor();
@@ -203,10 +226,31 @@ async function exercise(url, key, shots) {
       '@edge.test:443?security=reality&sni=site.test&sid=04aa&fp=chrome&flow=xtls-rprx-vision&pbk=KQpbt6A1Zguxnq6a-7FaSE7VnBX-1H4_ubEKtsneH1w#Helsinki%20%2F%2002';
     const third = link
       .replace('127.0.0.1:28443', 'relay.test:8443')
+      .replace('type=tcp', 'type=xhttp&path=%2Fstream-key&mode=stream-up')
       .replace('Greenhouse%20%2F%2001', 'Amsterdam%20%2F%2003');
+    assert(await paste('bulk', (third + '\r\n').repeat(24)));
+    assert.equal(await get('bulk').inputValue(), (third + '\n').repeat(24));
+    assert(await paste('bulk', 'x'.repeat(524289)));
+    await get('notice').filter({ hasText: '512 КиБ' }).waitFor();
+    assert.equal(await get('bulk').inputValue(), (third + '\n').repeat(24));
+    await get('bulk').fill(['ss://unsupported', link.replace('type=tcp', 'type=ws&mode=gun')].join('\n'));
+    await click('save');
+    await get('skipSummary').filter({ hasText: 'Несовместимый транспорт — 1' }).waitFor();
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
     await get('bulk').fill([reality, third, link, 'ss://unsupported'].join('\n'));
     await click('save');
     await p.getByText('Добавлено — 2. Пропущено — 2.', { exact: true }).waitFor();
+    assert.match(await get('skipSummary').textContent(), /Другой протокол — 1 · Повторы — 1/);
+    assert(!(await p.locator('body').textContent()).includes('stream-key'));
+    await get('transportFilter').selectOption('xhttp');
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
+    assert.match(await get('serverList').textContent(), /XHTTP · TLS/);
+    await get('search').fill('Helsinki');
+    await get('noMatch').waitFor();
+    await get('transportFilter').selectOption('');
+    await get('search').fill('stream-up');
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
+    await get('search').fill('');
     assert.equal(await get('bulk').inputValue(), '');
     assert.equal(await get('name').textContent(), 'Helsinki / 02');
     await get('search').fill('missing.test');
@@ -251,13 +295,7 @@ async function exercise(url, key, shots) {
     await get('region').selectOption('lists-only');
     await click('applyRules');
     await get('vpnListError').filter({ hasText: 'хотя бы один адрес' }).waitFor();
-    const pasteList = (raw) =>
-      get('vpnList').evaluate((field, value) => {
-        field.select();
-        const clipboardData = new DataTransfer();
-        clipboardData.setData('text/plain', value);
-        return !field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
-      }, raw);
+    const pasteList = (raw) => paste('vpnList', raw);
     const fullList = Array.from({ length: 4096 }, (_, i) => 'host' + i + '.test').join('\n') + '\n';
     assert(await pasteList(fullList.replaceAll('\n', '\r\n')));
     assert.equal(await get('vpnList').inputValue(), fullList);
@@ -347,7 +385,12 @@ async function exercise(url, key, shots) {
     const [download] = await Promise.all([p.waitForEvent('download'), click('backupSubmit')]);
     assert.match(download.suggestedFilename(), /\.bloom$/);
     const backup = await readFile(await download.path());
-    assert(!backup.includes(id) && !backup.includes(pass) && !backup.includes('example.org'));
+    assert(
+      !backup.includes(id) &&
+        !backup.includes(pass) &&
+        !backup.includes('example.org') &&
+        !backup.includes('stream-key'),
+    );
     const chooseFile = (buffer) =>
       get('backupFile').setInputFiles({
         name: 'copy.bloom',
@@ -419,6 +462,7 @@ async function exercise(url, key, shots) {
     await p.getByText('Настройки восстановлены.', { exact: false }).waitFor();
     assert.equal(await get('region').inputValue(), 'russia-noads');
     assert.equal(await get('vpnListCount').textContent(), '2');
+    assert.match(await get('serverList').textContent(), /XHTTP · TLS/);
     assert.equal(await rows.count(), 3);
     await p.waitForFunction(() => !document.querySelector('#backupPass').value);
     await click('edit');
@@ -440,12 +484,57 @@ async function exercise(url, key, shots) {
     }
     await get('link').waitFor();
     await click('list');
-    await get('bulk').fill(Buffer.from(link).toString('base64'));
+    const mixed = [
+      link,
+      reality,
+      third,
+      link
+        .replace('type=tcp', 'type=grpc&serviceName=private-service&mode=multi')
+        .replace('Greenhouse%20%2F%2001', 'Stockholm'),
+      link.replace('type=tcp', 'type=ws&path=%2Fstream-key').replace('Greenhouse%20%2F%2001', 'Frankfurt'),
+      link
+        .replace('type=tcp', 'type=httpupgrade&host=private-origin.test')
+        .replace('Greenhouse%20%2F%2001', 'Oslo'),
+      link,
+      link.replace('type=tcp', 'type=unsupported'),
+      link.replace('security=tls', 'security=none'),
+    ];
+    await get('bulk').fill(Buffer.from(mixed.join('\n')).toString('base64'));
     await click('save');
     await get('saved').waitFor();
-    await click('clear');
-    await click('proceed');
-    await get('link').waitFor();
+    assert.equal(await p.locator('#serverList .entry').count(), 6);
+    assert.equal(await get('transportFilter').locator('option').count(), 6);
+    await p.setViewportSize({ width: 1380, height: 890 });
+    for (const lang of ['ru', 'en']) {
+      await click(lang);
+      await get('skipSummary')
+        .filter({ hasText: lang === 'ru' ? 'Повторы — 1' : 'Duplicates — 1' })
+        .waitFor();
+      if (shots) {
+        const clip = await p.evaluate(() => {
+          const a = document.querySelector('#notice').getBoundingClientRect();
+          const b = document.querySelector('#library').getBoundingClientRect();
+          return {
+            x: a.left - 18,
+            y: a.top + window.scrollY - 18,
+            width: a.width + 36,
+            height: b.bottom - a.top + 36,
+          };
+        });
+        await p.screenshot({ path: path.join(shots, 'transports-' + lang + '.png'), clip, fullPage: true });
+      }
+    }
+    await get('transportFilter').selectOption('grpc');
+    await p.locator('#serverList .entry .choose').click();
+    await get('protocol').filter({ hasText: 'gRPC · TLS · multi' }).waitFor();
+    await p.setViewportSize({ width: 320, height: 640 });
+    await get('transportFilter').selectOption('');
+    await layout('transports-mobile');
+    await get('search').fill('websocket');
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
+    for (const secret of ['private-origin.test', 'private-service', 'stream-key'])
+      assert(!(await p.locator('body').textContent()).includes(secret));
+    await click('ru');
     await click('logout');
     await get('key').waitFor();
     const secrets = await p.evaluate(
@@ -458,7 +547,7 @@ async function exercise(url, key, shots) {
     assert(!secrets);
     assert.deepEqual(errors, []);
     console.log(
-      'Passed sign-in, 0.2.x migration review, server preferences, TLS/REALITY, SOCKS5, reconnect, encrypted backup, restore, RU/EN, three widths and sign-out',
+      'Passed sign-in, 0.2.x import, filters, skip reasons, 5 transports, TLS/REALITY, SOCKS5, reconnect, encrypted backup, restore, RU/EN, three widths and sign-out',
     );
   } finally {
     await b.close();

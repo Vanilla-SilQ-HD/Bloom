@@ -274,7 +274,8 @@ const words = {
     single: 'Ссылка',
     list: 'Список',
     subscription: 'Подписка',
-    importHint: 'Вставьте полную ссылку VLESS. Поддерживаются TCP с TLS или REALITY и режим Vision.',
+    importHint:
+      'Вставьте ссылку VLESS с TLS или REALITY. Доступны TCP, WebSocket, HTTPUpgrade, gRPC и XHTTP. Vision работает с TCP.',
     listHint:
       'По одной ссылке VLESS на строку или список в Base64. Повторы и неподдерживаемые ссылки будут пропущены.',
     feedHint:
@@ -287,7 +288,18 @@ const words = {
     addServer: 'Добавить',
     editTitle: 'Заменить ссылку',
     newTitle: 'Добавить серверы',
-    search: 'Название или адрес',
+    search: 'Название, адрес или транспорт',
+    transports: 'Все транспорты',
+    skipProtocol: 'Другой протокол',
+    skipSecurity: 'Нет TLS/REALITY или ошибка в настройках',
+    linkLimit: 'Длина ссылки превышает 4096 байт. Проверьте, что скопировали одну ссылку целиком.',
+    useList: 'Скопировано несколько строк. Для нескольких ссылок выберите «Список».',
+    skipTransport: 'Несовместимый транспорт',
+    skipOptions: 'Неподдерживаемые параметры',
+    skipInvalid: 'Ошибка в ссылке',
+    skipDuplicate: 'Повторы',
+    skipHidden: 'Скрыты вами',
+    skipSource: 'Пропущенный источник',
     all: 'Все источники',
     manual: 'Добавлены вручную',
     noMatch: 'По этим условиям ничего не найдено.',
@@ -361,7 +373,15 @@ const words = {
     origin: 'Откройте панель по адресу из терминала.',
     login_required: 'Сеанс завершён. Войдите снова.',
     invalid_link: 'Проверьте UUID, адрес, порт и имя TLS в ссылке VLESS.',
-    unsupported: 'Неподдерживаемые параметры. Выберите VLESS через TCP с TLS или REALITY.',
+    unsupported:
+      'Bloom не поддерживает один из параметров ссылки. Проверьте режим транспорта и дополнительные настройки.',
+    unsupported_transport: 'Выберите транспорт TCP, WebSocket, HTTPUpgrade, gRPC или XHTTP.',
+    invalid_transport: 'Проверьте параметры транспорта, включая путь, имя хоста и имя службы gRPC.',
+    transport_flow: 'Для Vision нужен транспорт TCP. Проверьте значение flow в исходной ссылке.',
+    transport_tls:
+      'WebSocket и HTTPUpgrade работают только с TLS. Для REALITY выберите сервер с TCP, gRPC или XHTTP.',
+    transport_alpn:
+      'Проверьте ALPN. Для WebSocket и HTTPUpgrade нужен http/1.1, для gRPC и потоковых режимов XHTTP первым должен быть h2.',
     tls_required: 'Нужна ссылка с параметром security=tls или security=reality.',
     invalid_reality: 'Проверьте параметры REALITY — pbk, sni, sid и spx.',
     invalid_feed: 'В списке нет подходящих ссылок VLESS. Проверьте формат.',
@@ -666,7 +686,8 @@ const words = {
     single: 'Link',
     list: 'List',
     subscription: 'Subscription',
-    importHint: 'Paste a complete VLESS link. Bloom supports TCP with TLS or REALITY, including Vision.',
+    importHint:
+      'Paste a VLESS link with TLS or REALITY. Bloom supports TCP, WebSocket, HTTPUpgrade, gRPC and XHTTP. Vision requires TCP.',
     listHint:
       'Enter one VLESS link per line or paste a Base64 list. Bloom skips duplicates and unsupported links.',
     feedHint:
@@ -679,7 +700,18 @@ const words = {
     addServer: 'Add',
     editTitle: 'Replace link',
     newTitle: 'Add servers',
-    search: 'Server name or address',
+    search: 'Name, address or transport',
+    transports: 'All transports',
+    skipProtocol: 'Other protocols',
+    skipSecurity: 'Missing or invalid TLS or REALITY',
+    linkLimit: 'This link exceeds 4,096 bytes. Check that you copied one complete link.',
+    useList: 'This text contains multiple lines. Choose List to add several links.',
+    skipTransport: 'Incompatible transport',
+    skipOptions: 'Unsupported options',
+    skipInvalid: 'Invalid links',
+    skipDuplicate: 'Duplicates',
+    skipHidden: 'Hidden by you',
+    skipSource: 'Skipped source',
     all: 'All sources',
     manual: 'Added manually',
     noMatch: 'No servers match these filters.',
@@ -752,7 +784,14 @@ const words = {
     origin: 'Open the dashboard at the address printed in the terminal.',
     login_required: 'Your session has ended. Please sign in again.',
     invalid_link: 'Check the UUID, server address, port and TLS name in the VLESS link.',
-    unsupported: 'Unsupported options. Use VLESS over TCP with TLS or REALITY.',
+    unsupported:
+      'Bloom does not support one of the link options. Check the transport mode and extra settings.',
+    unsupported_transport: 'Choose TCP, WebSocket, HTTPUpgrade, gRPC or XHTTP.',
+    invalid_transport: 'Check the transport settings, including the path, host and gRPC service name.',
+    transport_flow: 'Vision requires TCP. Check the flow setting in the original link.',
+    transport_tls: 'WebSocket and HTTPUpgrade require TLS. For REALITY choose a TCP, gRPC or XHTTP server.',
+    transport_alpn:
+      'Check ALPN. WebSocket and HTTPUpgrade require http/1.1. gRPC and streaming XHTTP modes require h2 first.',
     tls_required: 'Use a link with security=tls or security=reality.',
     invalid_reality: 'Check the REALITY options pbk, sni, sid and spx.',
     invalid_feed: 'No supported VLESS links found. Check the list format.',
@@ -816,6 +855,38 @@ let state = null,
 const t = (key) => words[language][key] || words[language].error;
 const format = (key, values) => t(key).replace(/\{(\w+)\}/g, (_, field) => values[field]);
 const hostPort = (p) => (p.address.includes(':') ? '[' + p.address + ']' : p.address) + ':' + p.port;
+const transportNames = {
+  tcp: 'TCP',
+  ws: 'WebSocket',
+  httpupgrade: 'HTTPUpgrade',
+  grpc: 'gRPC',
+  xhttp: 'XHTTP',
+};
+const protocolLabel = (p) =>
+  [transportNames[p.transport], p.security.toUpperCase(), p.flow && 'Vision'].filter(Boolean).join(' · ');
+const skipLabels = {
+  protocol: 'skipProtocol',
+  security: 'skipSecurity',
+  transport: 'skipTransport',
+  options: 'skipOptions',
+  invalid: 'skipInvalid',
+  duplicate: 'skipDuplicate',
+  hidden: 'skipHidden',
+  source: 'skipSource',
+};
+function skipSummary(reasons) {
+  return Object.entries(skipLabels)
+    .filter(([key]) => reasons?.[key] > 0)
+    .map(([key, label]) => t(label) + ' — ' + reasons[key])
+    .join(' · ');
+}
+function showNotice(key) {
+  $('notice').hidden = !key;
+  fill('noticeTitle', key ? format(key, totals) : '');
+  const extra = key && key === message ? skipSummary(totals.reasons) : '';
+  $('skipSummary').hidden = !extra;
+  fill('skipSummary', extra);
+}
 const fill = (id, value) => {
   $(id).textContent = value;
 };
@@ -865,6 +936,7 @@ function storeSession(value) {
       'renameHost',
       'serverList',
       'filter',
+      'transportFilter',
       'confirmTitle',
       'confirmText',
     ])
@@ -876,12 +948,12 @@ function storeSession(value) {
   }
 }
 
-function announce(key, error = false) {
+function announce(key, error = false, details = {}) {
   message = key;
   isError = error;
-  $('notice').hidden = !key;
+  totals = details;
   $('notice').classList.toggle('error', error);
-  fill('notice', key ? format(key, totals) : '');
+  showNotice(key);
 }
 
 function clock() {
@@ -976,7 +1048,10 @@ function renderImport(disabled) {
     fill('name', profile.name);
     fill('serverAddr', hostPort(profile));
     fill('sni', profile.sni);
-    fill('protocol', 'VLESS · ' + profile.security.toUpperCase() + (profile.flow ? ' · Vision' : ''));
+    fill(
+      'protocol',
+      'VLESS · ' + protocolLabel(profile) + (profile.transportMode ? ' · ' + profile.transportMode : ''),
+    );
     const source = sources.find((s) => s.key === profile.source);
     fill('sourceName', source ? format('from', { source: source.host }) : '');
   } else {
@@ -1041,6 +1116,7 @@ function renderLibrary() {
   $('library').hidden = !servers.length;
   const q = $('search').value.trim().toLowerCase();
   const filter = $('filter');
+  const transport = $('transportFilter');
   const disabled = !!busy || offline || editing;
   const version = JSON.stringify([
     language,
@@ -1051,6 +1127,7 @@ function renderLibrary() {
     running,
     disabled,
     filter.value,
+    transport.value,
     q,
   ]);
   if (version === listVersion) return;
@@ -1067,13 +1144,28 @@ function renderLibrary() {
   for (const s of sources) filter.append(new Option(s.host, s.key));
   if (servers.some((s) => s.favorite)) filter.append(new Option(t('favorites'), 'favorites'));
   if ([...filter.options].some((o) => o.value === previous)) filter.value = previous;
+  const networks = Object.keys(transportNames).filter((key) => servers.some((s) => s.transport === key));
+  const chosen = transport.value;
+  transport.hidden = networks.length < 2;
+  transport.setAttribute('aria-label', t('transports'));
+  transport.replaceChildren(
+    new Option(t('transports'), ''),
+    ...networks.map((k) => new Option(transportNames[k], k)),
+  );
+  if (!transport.hidden && networks.includes(chosen)) transport.value = chosen;
   const rows = [];
   for (const s of servers) {
     if (
       filter.value === 'favorites' ? !s.favorite : filter.value && filter.value !== (s.source || 'manual')
     )
       continue;
-    if (![s.name, hostPort(s), s.sni, s.security].some((v) => v.toLowerCase().includes(q))) continue;
+    if (transport.value && transport.value !== s.transport) continue;
+    if (
+      ![s.name, hostPort(s), s.sni, s.transport, protocolLabel(s), s.transportMode].some((v) =>
+        v?.toLowerCase().includes(q),
+      )
+    )
+      continue;
     const selected = s.key === profile?.key;
     const row = elem('div', 'entry' + (selected ? ' current' : ''));
     const details = elem('div', 'details');
@@ -1095,7 +1187,8 @@ function renderLibrary() {
     edit.append(icon('edit'));
     identity.append(star, name, edit);
     details.append(identity, elem('small', '', hostPort(s)));
-    const mark = elem('span', 'protocol', s.security.toUpperCase() + (s.flow ? ' · Vision' : ''));
+    const mark = elem('span', 'protocol', protocolLabel(s));
+    if (s.transportMode) mark.title = s.transportMode;
     const label = t(selected ? 'selected' : running ? 'switch' : 'select');
     const choose = elem('button', 'choose', label);
     choose.setAttribute('aria-label', label + ' · ' + s.name);
@@ -1125,12 +1218,17 @@ function renderLibrary() {
       const details = elem('div', 'details');
       const date = feedDate(s.updated);
       details.append(elem('b', '', s.host), elem('small', '', format('sourceInfo', { ...s, date })));
+      const skipped = skipSummary(s.reasons);
+      if (skipped) details.append(elem('small', 'skipInfo', skipped));
       if (s.refreshing) details.append(elem('small', 'feedNext', t('refreshingNow')));
       else if (s.nextRefresh) {
-        if (s.lastError)
+        if (s.lastError) {
           details.append(
             elem('small', 'failedFeed', t(s.lastError === 'active_changed' ? 'refreshHeld' : s.lastError)),
           );
+          const reasons = skipSummary(s.failedReasons);
+          if (reasons) details.append(elem('small', 'failedFeed', reasons));
+        }
         details.append(
           elem(
             'small',
@@ -1251,23 +1349,29 @@ function editRegion() {
 }
 $('region').onchange = editRegion;
 $('vpnList').oninput = editRegion;
-$('vpnList').onpaste = (event) => {
+// Validate the full clipboard input before the browser can drop line breaks
+// in a password field or spend time inserting thousands of paragraphs.
+function pasteText(event) {
   const text = event.clipboardData?.getData('text/plain');
   if (!text) return;
   const field = event.currentTarget;
   const chunk = text.replace(/\r\n?/g, '\n');
   const next = field.value.slice(0, field.selectionStart) + chunk + field.value.slice(field.selectionEnd);
-  if (listTooLarge(next)) {
+  if (field.id === 'vpnList' && listTooLarge(next)) {
     event.preventDefault();
     return listProblem('list_limit');
   }
-  // Avoid inserting thousands of individual paragraphs in Chromium.
-  if (chunk.length > 2048 && chunk.includes('\n')) {
+  if (field.id !== 'vpnList' && !validImport(next, field.id === 'bulk')) {
+    event.preventDefault();
+    return;
+  }
+  if (field.id !== 'link' && chunk.length > 2048 && chunk.includes('\n')) {
     event.preventDefault();
     field.setRangeText(chunk, field.selectionStart, field.selectionEnd, 'end');
-    editRegion();
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   }
-};
+}
+for (const name of ['vpnList', 'link', 'bulk']) $(name).onpaste = pasteText;
 
 let draft = null,
   editingRule = -1,
@@ -1547,6 +1651,7 @@ function reviewLegacy(response) {
   if (s.requiresSelection) warnings.unshift(t('chooseAgain'));
   if (s.skippedServers + s.skippedSources + s.skippedRules + s.skippedDirect)
     warnings.push(format('legacyDropped', s));
+  if (s.reasons) warnings.push(skipSummary(s.reasons));
   if (s.unmappedDevices) warnings.push(format('legacyMAC', s));
   if (s.direct) warnings.push(t('directText'));
   $('legacyWarnings').replaceChildren(...warnings.map((v) => elem('li', '', v)));
@@ -1591,7 +1696,7 @@ $('legacyForm').onsubmit = async (e) => {
     diagnostic = listVersion = '';
     resetRules();
     hideImport();
-    $('search').value = $('filter').value = '';
+    $('search').value = $('filter').value = $('transportFilter').value = '';
     $('legacyDialog').close();
     announce('legacyDone');
   } catch (e) {
@@ -1602,7 +1707,12 @@ $('legacyForm').onsubmit = async (e) => {
       return;
     }
     if (!reviewing) resetLegacy();
-    fill('legacyError', t(code === 'backup_invalid' ? 'migration_invalid' : code));
+    fill(
+      'legacyError',
+      [t(code === 'backup_invalid' ? 'migration_invalid' : code), skipSummary(e.reasons)]
+        .filter(Boolean)
+        .join(' '),
+    );
     $('legacyError').hidden = false;
   } finally {
     busy = '';
@@ -1774,7 +1884,7 @@ $('backupForm').onsubmit = async (e) => {
       diagnostic = listVersion = '';
       hideImport();
       resetRules();
-      $('search').value = $('filter').value = '';
+      $('search').value = $('filter').value = $('transportFilter').value = '';
       if (!pickedLanguage && ['ru', 'en'].includes(result.locale)) language = result.locale;
       announce('backupRestored');
     }
@@ -1837,9 +1947,8 @@ function render() {
   $('releaseGuard').hidden =
     !gate || state.running || (!gate.guarded && !gate.pending && !gate.armed && !gate.guardError);
   const notice = offline ? 'unavailable' : message || state?.failure || '';
-  $('notice').hidden = !notice;
+  showNotice(notice);
   $('notice').classList.toggle('error', offline || isError || (!message && !!state?.failure));
-  fill('notice', notice ? format(notice, totals) : '');
   if (!inside) {
     fill('status', t('title'));
     fill('summary', t('intro'));
@@ -1959,7 +2068,7 @@ async function request(action, body) {
   });
   if (response.ok && action === 'backup') return response.blob();
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'error');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'error'), { reasons: data.reasons });
   return data;
 }
 
@@ -2005,9 +2114,8 @@ async function perform(action, body) {
     }
     if (['profile', 'replace', 'import', 'subscribe'].includes(action)) {
       hideImport();
-      $('search').value = $('filter').value = '';
-      totals = data.changed || {};
-      announce(['import', 'subscribe'].includes(action) ? 'imported' : 'saved');
+      $('search').value = $('filter').value = $('transportFilter').value = '';
+      announce(['import', 'subscribe'].includes(action) ? 'imported' : 'saved', false, data.changed);
     }
     if (action === 'select') announce('switched');
     if (action === 'reconnect') announce('reconnected');
@@ -2019,9 +2127,9 @@ async function perform(action, body) {
       announce(data.region === 'vpn' ? 'rulesSaved' : 'regionSaved');
     }
     if (action === 'schedule') announce('scheduleSaved');
-    if (action === 'refresh') announce('refreshed');
+    if (action === 'refresh') announce('refreshed', false, data.changed);
     if (['remove', 'unsubscribe'].includes(action)) {
-      $('search').value = $('filter').value = '';
+      $('search').value = $('filter').value = $('transportFilter').value = '';
       announce('removed');
     }
   } catch (e) {
@@ -2060,7 +2168,7 @@ async function perform(action, body) {
       }
     }
     offline = key === 'unavailable' && !!state;
-    if (!offline) announce(key, true);
+    if (!offline) announce(key, true, { reasons: e.reasons });
   } finally {
     if (seq === epoch) {
       busy = '';
@@ -2087,9 +2195,20 @@ $('login').onsubmit = (e) => {
   perform('login', { key });
 };
 $('logout').onclick = () => perform('logout');
+function validImport(value, list) {
+  const bytes = new TextEncoder().encode(value).length;
+  const problem = list
+    ? bytes > 524288 && 'limit'
+    : (/[\r\n]/.test(value.trim()) && 'useList') || (bytes > 4096 && 'linkLimit');
+  if (!problem) return true;
+  announce(problem, true);
+  $('notice').scrollIntoView({ block: 'nearest' });
+  return false;
+}
 $('import').onsubmit = (e) => {
   e.preventDefault();
   const link = $(tab === 'list' ? 'bulk' : 'link').value.trim();
+  if (!validImport(link, tab === 'list')) return;
   $('link').value = $('bulk').value = '';
   const action = replacing
     ? 'replace'
@@ -2109,6 +2228,7 @@ $('addServer').onclick = () => showImport('single');
 $('dismiss').onclick = () => $('confirm').close();
 $('search').oninput = renderLibrary;
 $('filter').onchange = renderLibrary;
+$('transportFilter').onchange = renderLibrary;
 $('cancel').onclick = () => {
   hideImport();
   announce('');

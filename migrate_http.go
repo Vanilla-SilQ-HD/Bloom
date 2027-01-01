@@ -59,7 +59,7 @@ func (d *dashboard) legacyAction(w http.ResponseWriter, r *http.Request, action 
 	}
 	book, report, err := legacy.convert(nil, req.Direct)
 	if err != nil {
-		reject(w, 409, "migration_unsupported")
+		reply(w, 409, object{"error": "migration_unsupported", "reasons": report.Reasons})
 		return
 	}
 	if action == "migrate-preview" {

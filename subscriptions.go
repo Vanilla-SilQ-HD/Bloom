@@ -21,11 +21,58 @@ const (
 	maxSources = 16
 )
 
+// Only report counts. Never return the input line or a parameter value.
+type skipReasons struct {
+	Protocol  int `json:"protocol,omitempty"`
+	Security  int `json:"security,omitempty"`
+	Transport int `json:"transport,omitempty"`
+	Options   int `json:"options,omitempty"`
+	Invalid   int `json:"invalid,omitempty"`
+	Duplicate int `json:"duplicate,omitempty"`
+	Hidden    int `json:"hidden,omitempty"`
+	Source    int `json:"source,omitempty"`
+}
+
+func (s *skipReasons) record(line, code string) {
+	scheme, _, hasScheme := strings.Cut(line, "://")
+	if hasScheme && !strings.EqualFold(scheme, "vless") {
+		s.Protocol++
+		return
+	}
+	switch code {
+	case "tls_required", "invalid_reality":
+		s.Security++
+	case "unsupported_transport", "invalid_transport", "transport_flow", "transport_alpn", "transport_tls":
+		s.Transport++
+	case "unsupported":
+		s.Options++
+	default:
+		s.Invalid++
+	}
+}
+
+func (s skipReasons) valid(total int) bool {
+	// Older catalogs store only the aggregate count.
+	if total < 0 || total > 4096 {
+		return false
+	}
+	if s == (skipReasons{}) {
+		return true
+	}
+	for _, n := range []int{s.Protocol, s.Security, s.Transport, s.Options, s.Invalid, s.Duplicate, s.Hidden, s.Source} {
+		if n < 0 || n > total {
+			return false
+		}
+		total -= n
+	}
+	return total == 0
+}
+
 // A feed can list several protocols. Only validated VLESS links enter the
 // catalog. A failed or empty refresh must never erase the last usable list.
-func parseFeed(input string) ([]*profile, int, string) {
+func parseFeed(input string) ([]*profile, change, string) {
 	if len(input) > maxFeed {
-		return nil, 0, "limit"
+		return nil, change{}, "limit"
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(input, "\ufeff"))
 	if !strings.Contains(text, "://") {
@@ -38,16 +85,16 @@ func parseFeed(input string) ([]*profile, int, string) {
 			}
 		}
 		if len(blob) == 0 || !utf8.Valid(blob) {
-			return nil, 0, "invalid_feed"
+			return nil, change{}, "invalid_feed"
 		}
 		text = strings.TrimSpace(strings.TrimPrefix(string(blob), "\ufeff"))
 	}
 	if !utf8.ValidString(text) || strings.Count(text, "\n") > 2048 {
-		return nil, 0, "limit"
+		return nil, change{}, "limit"
 	}
 	seen := map[connection]bool{}
 	var list []*profile
-	skipped := 0
+	var result change
 	why := "invalid_feed"
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
@@ -56,26 +103,28 @@ func parseFeed(input string) ([]*profile, int, string) {
 		}
 		p, code := parseLink(line)
 		if code != "" {
-			skipped++
-			if strings.HasPrefix(line, "vless://") {
+			result.Skipped++
+			result.Reasons.record(line, code)
+			if strings.HasPrefix(strings.ToLower(line), "vless://") {
 				why = code
 			}
 			continue
 		}
 		if seen[p.identity()] {
-			skipped++
+			result.Skipped++
+			result.Reasons.Duplicate++
 			continue
 		}
 		if len(list) >= maxServers {
-			return nil, 0, "limit"
+			return nil, change{}, "limit"
 		}
 		seen[p.identity()] = true
 		list = append(list, p)
 	}
 	if len(list) == 0 {
-		return nil, 0, why
+		return nil, result, why
 	}
-	return list, skipped, ""
+	return list, result, ""
 }
 
 // Protect the router's own services. Resolve once per connection and dial

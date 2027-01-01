@@ -14,7 +14,7 @@ const sample = "vless://" + testID + "@gateway.test:443?security=tls&encryption=
 func TestLinkPolicy(t *testing.T) {
 	for _, test := range []struct{ from, to string }{
 		{"security=tls", "security=none"}, {"security=tls", "security=tls&security=none"},
-		{"type=tcp", "type=ws"}, {"type=tcp", "type=tcp&allowInsecure=1"},
+		{"type=tcp", "type=quic"}, {"type=tcp", "type=tcp&allowInsecure=1"},
 		{"encryption=none", "encryption=other"}, {"type=tcp", "type=tcp&sni=bad%2Fname"},
 		{"type=tcp", "type=tcp&flow=unsupported"}, {testID, "not-a-uuid"}, {testID, testID + ":password"},
 		{"Paris", "%00bad"}, {"443?", "65536?"}, {"443?", "0?"}, {"vless:", "https:"},

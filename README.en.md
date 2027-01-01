@@ -4,7 +4,7 @@
 
 Bloom manages VLESS servers, subscriptions and traffic for individual apps or a dedicated network. The Go service and English and Russian dashboard build from this branch without Bloom Router archives. Traffic goes through a separate [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) process.
 
-**Preview `0.3.0-preview.3`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place. Back up your data before upgrading from another `next` preview. Older builds may reject the new catalog fields.
+**Preview `0.3.0-preview.4`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place. Back up your data before upgrading from another `next` preview. Older builds may reject the new catalog fields.
 
 ![Bloom server list with a REALITY profile selected](docs/desktop-en.png)
 
@@ -31,12 +31,28 @@ Signing out ends the dashboard session. To stop the proxy, click **Disconnect**.
 
 ## Servers and subscriptions
 
-- **Link** accepts a `vless://` URL with a UUID, host and port. Supported options include `type=tcp` or `raw`, `encryption=none`, and `security=tls` or `reality`. REALITY requires `sni` and `pbk` and accepts `sid`, `fp` and `spx`. Choose `xtls-rprx-vision` or `xtls-rprx-vision-udp443` to match your server. The Vision test for UDP port 443 uses the latter. Links cannot disable TLS verification. See [VLESS settings](https://xtls.github.io/en/config/outbounds/vless.html) and [transport options](https://xtls.github.io/en/config/transport.html).
+- **Link** accepts a `vless://` URL with a UUID, host and port. Use `security=tls` or `security=reality`. If present, `encryption` must be `none`. REALITY requires `sni` and `pbk` and accepts `sid`, `fp` and `spx`. For TCP, choose `xtls-rprx-vision` or `xtls-rprx-vision-udp443` to match your server. The Vision test for UDP port 443 uses the latter. Links cannot disable TLS verification. See [VLESS settings](https://xtls.github.io/en/config/outbounds/vless.html) and [transport options](https://xtls.github.io/en/config/transport.html).
 - **List** accepts one link per line or a Base64 list. The text is visible as you type. Bloom skips duplicates and unsupported entries. The limits are 512 KiB per list and 256 servers in total.
 - **Subscription** fetches a public HTTPS URL directly from the device running Bloom. The provider can see the device's external IP. Bloom rejects redirects, local addresses and special-use ranges. Only add trusted sources. You can have up to 16 subscriptions. Click **Refresh** to fetch an update.
 - Search servers, filter by subscription and switch while connected. Switching restarts Xray and interrupts existing connections. If startup or the configured HTTPS check fails, Bloom tries to restart the previous profile. Without `-probe-url` the check only covers the local listener.
 - Failed refreshes preserve the old list. If the active server has changed or disappeared, switch or disconnect before refreshing. Providers manage entries in subscriptions. Removing a subscription removes only its own servers.
 - Star a server and choose the **Favorites** filter. Automatic selection tries favorites in the same group first. Click the pencil to rename a server. Clear the name to restore the original. You can hide an unselected subscription server if the subscription has other servers. To bring back hidden entries, click **Show hidden servers on refresh** and refresh the subscription.
+
+### VLESS transports
+
+The `type` parameter in a [VLESS link](https://github.com/XTLS/Xray-core/discussions/716) selects the transport. When your catalog contains multiple transports, a [filter](docs/transports-en.png) appears next to the search box. You can search for either `ws` or `WebSocket`.
+
+| Transport | Security | Link parameters |
+| --- | --- | --- |
+| TCP | TLS or REALITY | `type=tcp`, `type=raw` or omit `type`. Vision requires TCP |
+| [WebSocket](https://xtls.github.io/en/config/transports/websocket.html) | TLS | `type=ws`, `host` and `path`. ALPN is `http/1.1` |
+| [HTTPUpgrade](https://xtls.github.io/en/config/transports/httpupgrade.html) | TLS | `type=httpupgrade`, `host` and `path`. ALPN is `http/1.1` |
+| [gRPC](https://xtls.github.io/en/config/transports/grpc.html) | TLS or REALITY | `type=grpc`, `serviceName` and `authority`. Choose `mode=gun` (default) or `multi`. For TLS, `h2` must come first in ALPN |
+| [XHTTP](https://xtls.github.io/en/config/transports/xhttp.html) | TLS or REALITY | `type=xhttp` or `splithttp`, `host` and `path`. Choose `mode=auto` (default), `packet-up`, `stream-up` or `stream-one` |
+
+Use the settings in your provider’s link. The default `path` is `/`. For XHTTP streaming over TLS, put `h2` first if you specify ALPN. Omit `alpn` for REALITY. Bloom rejects custom headers and advanced `extra` settings. It accepts an empty `{}` object for compatibility with XHTTP exports. During configuration checks, [Xray 26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) marks WebSocket, HTTPUpgrade and gRPC as deprecated. They still work in this version.
+
+After a list import or subscription refresh, the dashboard shows how many entries it skipped and why. A failed refresh has its own error breakdown beside the report for the saved list. Reports omit original links, paths and gRPC service names. Different paths identify distinct connections even when the server address and display name match.
 
 ### Automatic subscription refresh
 
@@ -131,7 +147,7 @@ Use this comparison with [0.2.6 for Keenetic and Entware](https://github.com/Van
 
 | Feature | What next imports | What to review |
 | --- | --- | --- |
-| Servers | VLESS TCP/raw, TLS and REALITY, custom names, favorites, hidden entries and the selected server | Unsupported transports are skipped. Select a server manually if the previous choice is ambiguous |
+| Servers | VLESS over TCP, WebSocket, HTTPUpgrade, gRPC and XHTTP, custom names, favorites, hidden entries and the selected server | Unsupported transports are skipped. Select a server manually if the previous choice is ambiguous |
 | Subscriptions | Cached servers and public HTTPS URLs | Compatible intervals are retained. Enable the schedule separately. Device IDs, usage data and provider branding are excluded |
 | Rules | Block and VPN rules for domains and IPv4. Direct exceptions require a separate choice | Choose a routing profile again. Lists and sections from 0.2.x are excluded. Unmatched LAN traffic uses the VPN by default |
 | Devices | Rules for reserved IPv4 addresses using your MAC address mapping | Review quotas, individual servers, linked profiles and per-device ISP DNS |
@@ -255,7 +271,7 @@ npm ci --prefix tests --ignore-scripts
 npm --prefix tests test
 ```
 
-The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers scheduled HTTPS refresh after restart, regional profiles, ad blocking, the VPN list, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. DNS coverage includes sequential and parallel queries and failure of all configured resolvers. The browser test covers both languages, previewing, canceling and confirming a legacy import, favorites and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
+The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers scheduled HTTPS refresh after restart, regional profiles, ad blocking, the VPN list, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. The test also checks HTTPS, TCP, UDP and DNS across nine combinations of transport, mode and security for WebSocket, HTTPUpgrade, gRPC and XHTTP. When an XHTTP certificate names the wrong host, the test verifies that Bloom rejects the switch, restores the previous connection and keeps the network guard active. DNS coverage includes sequential and parallel queries and failure of all configured resolvers. The browser test covers both languages, previewing, canceling and confirming a legacy import, favorites and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
 
 To verify the regional snapshot separately, run `python3 tools/regions.py --check` from the source tree. This downloads the input files and verifies their checksums. Pass `--cache PATH` to reuse local input files. Bloom builds use the verified data in the repository.
 
