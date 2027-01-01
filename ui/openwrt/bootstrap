@@ -9,7 +9,7 @@ marker='# Bloom startup DNS'
 
 reload_hosts() {
 	# OpenWrt's stock dnsmasq reads addn-hosts=/tmp/hosts on SIGHUP.
-	killall -HUP dnsmasq 2>/dev/null || true
+	/usr/share/bloom/route-bin/killall -HUP dnsmasq 2>/dev/null || true
 }
 
 if [ -e "$record" ] || [ -L "$record" ]; then

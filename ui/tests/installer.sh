@@ -49,6 +49,35 @@ grep -Fxq "$base/download/v$version/$pkg" requests
 run --version "$version"
 grep -Fxq "$base/download/v$version/SHA256SUMS" requests
 run --local "/release/$pkg" --version "v$version"
+# Simulate nightly cleanup unlinking the input after checksum verification.
+cp /release/SHA256SUMS "/release/$pkg" .
+cat >tools/sha256sum <<'CHECKSUM'
+#!/bin/sh
+set -eu
+/usr/bin/sha256sum "$@"
+case "$1" in
+  */bloom-x86_64-fork-*.tar.gz)
+    src="/tmp/${1##*/}"
+    if test -L "$src"; then
+      test ! -L "$1"
+      rm "$src"
+    else
+      test "$src" -ef "$1"
+      mv "$src" /tmp/expired
+    fi ;;
+esac
+CHECKSUM
+chmod +x tools/sha256sum
+run --local "/tmp/$pkg"
+test ! -f "$pkg"
+cmp /tmp/expired "/release/$pkg"
+ln -s /tmp/expired "$pkg"
+run --local "/tmp/$pkg"
+test ! -L "$pkg"
+cmp /tmp/expired "/release/$pkg"
+test -z "$(find /tmp -maxdepth 1 -type d -name 'bloom-install.*')"
+rm tools/sha256sum /tmp/expired SHA256SUMS
+echo 'Local archive survived cleanup after verification'
 reject 'версия пакета' --version bloom-v0.1.0
 grep -Fxq "$base/download/bloom-v0.1.0/SHA256SUMS" requests
 reject 'Ожидается версия' --version "bloom-v$version"

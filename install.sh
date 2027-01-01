@@ -707,6 +707,13 @@ say "Bloom · форк $FORK_VERSION · $ARCH"
 if [ -n "$LOCAL" ]; then
 	[ "$(basename "$LOCAL")" = "$NAME" ] || die "ожидается $NAME для $ARCH"
 	PKG=$LOCAL
+	if [ "$PLATFORM" = openwrt ]; then
+		# Ночная очистка Bloom удаляет архивы из /tmp. В той же ФС достаточно
+		# второй ссылки в рабочем каталоге, без дополнительного расхода ОЗУ.
+		PKG="$WORK/$NAME"
+		{ [ ! -L "$LOCAL" ] && ln "$LOCAL" "$PKG" 2>/dev/null; } ||
+			cp "$LOCAL" "$PKG" || die "не удалось сохранить локальный архив перед установкой"
+	fi
 else
 	REL="https://github.com/$REPO/releases/download/$TAG"
 	PKG="$WORK/$NAME"
@@ -925,7 +932,7 @@ snapshot() {
 	else
 		set -- "$@" /usr/sbin/bloom-off /etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom \
 			/etc/rc.d/S18bloom "$SHARE/route-bin/boot-guard" "$SHARE/route-bin/bootstrap" \
-			"$SHARE/route-bin/uplink" \
+			"$SHARE/route-bin/uplink" "$SHARE/route-bin/killall" \
 			/lib/upgrade/keep.d/bloom "$SHARE/route-bin/ip" "$SHARE/route-bin/nft" /usr/share/luci/menu.d/luci-app-bloom.json \
 			/usr/share/rpcd/acl.d/luci-app-bloom.json /www/luci-static/resources/view/bloom/open.js
 	fi

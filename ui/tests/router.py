@@ -139,12 +139,13 @@ class Router:
             self.wait(rb"Linux version |kmodloader: done loading", 120)
         self.boot()
 
-    def stage(self, name, data):
+    def stage(self, name, data, *, release=False):
         assert re.fullmatch(r"[a-zA-Z0-9._~-]+", name)
+        directory = "/tmp/release" if release else "/tmp"
         traffic.PAYLOAD[name] = data
         digest = hashlib.sha256(data).hexdigest()
         try:
-            self.shell(f"cd /tmp && wget -q -O {name} http://{traffic.CLIENT}:8180/{name} && "
+            self.shell(f"cd {directory} && wget -q -O {name} http://{traffic.CLIENT}:8180/{name} && "
                        f"echo '{digest}  {name}' | sha256sum -c -", 150)
         finally:
             del traffic.PAYLOAD[name]
@@ -220,6 +221,45 @@ exec /usr/sbin/nft "$@"
         finally:
             self.shell(f"cp -p /tmp/nft-original {helper}")
 
+    def check_dns_refresh(self, upstream):
+        # Exercise both sides of the race in a disposable guest. Hold the
+        # stock procd lock so a real start script is alive without a server.
+        self.stage("refresh-dns", b"""#!/bin/sh
+set -e
+helper=/usr/share/bloom/route-bin/killall
+instance() { ubus call service list '{"name":"dnsmasq"}' | grep -F '"pid"'; }
+before=$(instance)
+$helper -0 dnsmasq
+echo '198.51.100.27 refresh.test' >/tmp/hosts/refresh
+$helper -HUP dnsmasq
+for n in $(seq 1 10); do
+    nslookup -type=A refresh.test. 127.0.0.1 | grep -Fq '198.51.100.27' && break
+    sleep 1
+done
+nslookup -type=A refresh.test. 127.0.0.1 | grep -Fq '198.51.100.27'
+test "$(instance)" = "$before"
+rm /tmp/hosts/refresh
+/etc/init.d/dnsmasq stop
+exec 9>/var/lock/procd_dnsmasq.lock
+flock 9
+/etc/init.d/dnsmasq start 9>&- &
+job=$!
+for n in $(seq 1 10); do
+    [ "$(cat /proc/$job/comm)" = dnsmasq ] && break
+    sleep 1
+done
+test "$(cat /proc/$job/comm)" = dnsmasq
+# ubus reports "Not found" (4) while the service has no instances.
+$helper -HUP dnsmasq || test "$?" -eq 4
+flock -u 9
+wait "$job"
+""")
+        with probes.protected("DNS refresh during service start", tuple(probes.CASES)):
+            self.shell("sh /tmp/refresh-dns")
+            probes.wait_dns(upstream)
+            probes.check("vpn", (*probes.WATCH, "external_tcp", "router6"), upstream)
+        print("DNS refresh reached the running resolver and preserved the start script")
+
     def stop_service(self):
         # procd acknowledges the request before the old daemon exits.
         # Wait until it can no longer answer a login intended for its successor.
@@ -290,20 +330,23 @@ exec /usr/sbin/nft "$@"
     def stage_installer(self, folder, version, *, upgrading=False):
         package = f"bloom-{fixtures.ARCH}-fork-{version}.tar.gz"
         manifest = (folder / "SHA256SUMS").read_text("ascii")
+        # Bloom's nightly cleanup removes archives directly under /tmp.
+        # The same inputs are needed again after the deliberate rollback.
+        self.shell("mkdir -p /tmp/release")
         for name in ["install.sh", "SHA256SUMS", package]:
             data = (folder / name).read_bytes()
             if name != "SHA256SUMS":
                 assert f"{hashlib.sha256(data).hexdigest()}  {name}" in manifest.splitlines()
-            self.stage(name, data)
-        run = f"cd /tmp && sh install.sh --local {package}"
+            self.stage(name, data, release=True)
+        run = f"cd /tmp/release && sh install.sh --local {package}"
         if upgrading:
-            self.shell(f"printf bad >> /tmp/{package}")
+            self.shell(f"printf bad >> /tmp/release/{package}")
             failed = self.shell(run + " -y", 180, fail=True)
             assert "контрольная сумма" in failed, failed
             assert self.api("session")["version"] == fixtures.PREVIOUS
             self.shell("bloom health")
             print("Damaged archive rejected; previous installation still healthy")
-            self.stage(package, (folder / package).read_bytes())
+            self.stage(package, (folder / package).read_bytes(), release=True)
         self.shell(run + " --dry-run", 180)
         if upgrading:
             assert self.api("session")["version"] == fixtures.PREVIOUS
@@ -381,8 +424,8 @@ def exercise(router, current):
         try:
             failed, result = router.wait(completed, 450)
             assert int(result[1]) != 0, "Installer accepted a failed VPN health check"
-            assert "Проверяю интернет через VPN" in failed
-            assert "восстановлены прежние файлы и настройки Bloom" in failed
+            assert "Проверяю интернет через VPN" in failed, failed
+            assert "восстановлены прежние файлы и настройки Bloom" in failed, failed
             assert traffic.refused.is_set()
             assert shell(files) == previous
             shell("test -x /usr/share/bloom/route-bin/uplink || test ! -f /var/run/bloom-wan4")
@@ -473,6 +516,7 @@ def exercise(router, current):
     probes.wait_dns(traffic.SECOND_DNS)
     probes.check("vpn", (*probes.WATCH, "external_tcp", "router6", "udp443"), traffic.SECOND_DNS)
     probes.check("blocked", ("http6", "udp6", "external6"))
+    router.check_dns_refresh(traffic.SECOND_DNS)
     with probes.protected("Three DNS changes", (*probes.WATCH, "external_tcp", "udp443",
                                                "http6", "router6", "external6", "udp6")):
         for resolver in (dns, updated, dns):

@@ -35,7 +35,7 @@ def openwrt_service(archive):
     # Keep both script replacements within their original tar blocks.
     # Entware uses S99bloom and never installs the OpenWrt helpers.
     helpers = {name: Path("openwrt", name).read_bytes()
-               for name in ("ip", "nft", "boot-guard", "bootstrap", "uplink")}
+               for name in ("ip", "nft", "boot-guard", "bootstrap", "uplink", "killall")}
     for name, body in helpers.items():
         check(body.startswith(b"#!/bin/sh\n") and b"\r" not in body, "OpenWrt " + name)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tf:

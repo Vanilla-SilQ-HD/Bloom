@@ -27,6 +27,7 @@ Bloom lets you manage your router’s VPN from a browser. This unofficial fork o
 - On OpenWrt, Bloom now [recovers existing UDP traffic](ui/README.en.md#wan-udp) when a VPN connection is still bound to a previous WAN IPv4 address. Leave the VPN on while the connection recovers. A service restart may briefly interrupt other connections and require you to sign in again. If you switched the VPN off, it stays off.
 - Select **Reconnect** on the overview screen to start a new VPN session with your current server selection or Auto mode. The dashboard shows **Checking access…** at the start of the session.
 - If you select **Disconnect** while the VPN is starting, the dashboard checks the result and warns you if it cannot confirm the disconnect.
+- Fixed an OpenWrt issue that could leave the router unable to answer DNS queries after a server or DNS change, even while the VPN was working.
 - **Diagnostics** explains up to five recent network problems. When direct and VPN access fail together, the open dashboard can add a VPN failure to the router’s list. These extra entries stay in the tab’s memory until you reload the page or sign out.
 - The dashboard reads existing probe results every 5 seconds while checking access or responding to a failure, and every 15 seconds after success. The router runs checks on its own schedule. Results from a previous connection or older than 90 seconds are ignored. A brief outage between checks may go undetected.
 - The overview shows the current DNS server. For faster replies when one resolver goes offline, open **Tunnel and DNS → Backup DNS servers**, add a backup and enable **Query two DNS servers at once**. The primary server and the first backup will both receive queries. Without this option, switching to a backup can take about two minutes.
@@ -114,7 +115,9 @@ For **Bloom 0.2.5**, download [install.sh](https://github.com/Vanilla-SilQ-HD/Bl
 
 **For MIPS**, check your firmware documentation for the byte order. The diagnostics screen can show `mips` for both variants.
 
-Copy all three files into one directory on the router. From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.5.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
+Copy all three files into a separate directory on the router, such as `/tmp/release`. Bloom’s nightly cleanup may remove archives stored directly in `/tmp` between the dry run and installation.
+
+From that directory run `sh install.sh --dry-run --local ./bloom-x86_64-fork-0.2.5.tar.gz` with your archive name. If the check succeeds, repeat without `--dry-run`. The installer checks the archive’s SHA-256 and architecture. Use `sha256sum -c SHA256SUMS` on your computer to check a complete set.
 
 ## Build and verification
 

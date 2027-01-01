@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import os
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1] / "outputs" / "fixtures"
@@ -57,22 +58,24 @@ def download(base, name, size=None):
     """Retry a truncated range without using or caching an unchecked file."""
     chunk = 1 << 20
 
-    def fetch(start):
-        end = min(start + chunk, size) - 1 if size else None
+    def fetch(start, end=None):
+        half = end is not None
         headers = {"Accept-Encoding": "identity"}
         if size:
+            if not half:
+                end = min(start + chunk, size) - 1
             headers["Range"] = f"bytes={start}-{end}"
         for attempt in range(3):
             host = base if attempt != 1 else base.replace("downloads.openwrt.org/", "downloads.cdn.openwrt.org/")
             try:
                 request = Request(host + name, headers=headers)
-                with urlopen(request, timeout=60) as response:
+                with urlopen(request, timeout=30 if half else 60) as response:
                     if size and response.status == 206:
                         expected = f"bytes {start}-{end}/{size}"
                         if response.headers.get("Content-Range") != expected:
                             raise OSError(f"Unexpected Content-Range, expected {expected}")
                         length = end - start + 1
-                    elif start == 0 and response.status == 200:
+                    elif start == 0 and not half and response.status == 200:
                         # Some mirrors ignore Range and send the full file.
                         length = size or response.headers.get("Content-Length")
                         length = int(length) if length is not None else None
@@ -83,7 +86,17 @@ def download(base, name, size=None):
                         raise OSError(f"Received {len(data)} bytes, expected {length}")
                     return data
             except (OSError, HTTPException) as exc:
+                if isinstance(exc, HTTPError):
+                    exc.close()
                 if attempt == 2:
+                    # A specific range can keep timing out on both mirrors.
+                    # Split it at most once and verify each new range normally.
+                    transient = (isinstance(getattr(exc, "reason", exc), TimeoutError)
+                                 or 500 <= getattr(exc, "code", 0) <= 599)
+                    if transient and size and not half and end - start + 1 >= 128 * 1024:
+                        middle = (start + end) // 2
+                        print(f"Splitting {name} bytes {start}-{end}: {exc}", flush=True)
+                        return fetch(start, middle) + fetch(middle + 1, end)
                     raise
                 print(f"Retrying {name} at byte {start}: {exc}", flush=True)
                 time.sleep(2**attempt)
