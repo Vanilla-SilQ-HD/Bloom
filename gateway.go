@@ -21,6 +21,7 @@ const (
 	// BusyBox ip in stock OpenWrt only accepts 8-bit table IDs.
 	routeTable = "213"
 	preference = "10561"
+	fencePref  = "10562"
 )
 
 type gatewayStatus struct {
@@ -35,31 +36,34 @@ type gatewayStatus struct {
 	BootGuard  bool     `json:"bootGuard"`
 	Armed      bool     `json:"armed"`
 	GuardError bool     `json:"guardError,omitempty"`
-}
-
-type gateway interface {
-	inbounds(dnsPolicy) []object
-	dnsAddress() string
-	enable(context.Context) error
-	disable() error
-	status() *gatewayStatus
+	RouteError bool     `json:"routeError,omitempty"`
+	Repairs    int      `json:"repairs"`
 }
 
 var (
 	errRoute      = errors.New("cannot install or remove LAN routing")
 	ifName        = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]{0,14}$`)
-	reservedRoute = regexp.MustCompile(`(^|\s)(` + preference + `:|(?:table|lookup)\s+` + routeTable + `\b|fwmark (?:0x0*424c|16972)\b)`)
+	reservedRoute = regexp.MustCompile(`(^|\s)(` + preference + `:|` + fencePref + `:|(?:table|lookup)\s+` + routeTable + `\b|fwmark (?:0x0*424c|16972)\b)`)
 )
 
 type firewallCommand struct {
 	line, input string
 }
+
+type routeChange struct {
+	group       string
+	add, remove firewallCommand
+}
+
 type router struct {
-	info    gatewayStatus
-	run     func(context.Context, firewallCommand) (string, error)
-	undo    []firewallCommand
-	ready   bool
-	address string
+	info     gatewayStatus
+	run      func(context.Context, firewallCommand) (string, error)
+	undo     []routeChange
+	ready    bool
+	address  string
+	owner    string
+	baseline map[string]string
+	ipv6     bool
 }
 
 func validResolver(dns string) bool {
@@ -71,12 +75,12 @@ func newGateway(lan, dns, backend string, panel, socks int) (*router, error) {
 		panel == proxyPort || panel == dnsPort || socks == proxyPort || socks == dnsPort {
 		return nil, errRoute
 	}
-	return &router{info: gatewayStatus{LAN: lan, DNS: dns, Firewall: backend}, run: runFirewall}, nil
+	return &router{info: gatewayStatus{LAN: lan, DNS: dns, Firewall: backend}, run: runFirewall, ipv6: !missing("/proc/net/if_inet6")}, nil
 }
 
 func (g *router) status() *gatewayStatus {
 	s := g.info
-	s.Guarded = g.ready
+	s.Guarded = g.ready && !s.RouteError
 	s.Pending = !g.ready && len(g.undo) > 0
 	return &s
 }
@@ -125,11 +129,12 @@ func runFirewall(ctx context.Context, c firewallCommand) (string, error) {
 func (g *router) check(ctx context.Context, line string) (string, error) {
 	return g.run(ctx, firewallCommand{line: line})
 }
-func (g *router) apply(ctx context.Context, add, remove string, stdin string) error {
-	if _, err := g.run(ctx, firewallCommand{line: add, input: stdin}); err != nil {
+func (g *router) apply(ctx context.Context, group, add, remove string, stdin string) error {
+	cmd := firewallCommand{line: add, input: stdin}
+	if _, err := g.run(ctx, cmd); err != nil {
 		return errRoute
 	}
-	g.undo = append(g.undo, firewallCommand{line: remove})
+	g.undo = append(g.undo, routeChange{group, cmd, firewallCommand{line: remove}})
 	return nil
 }
 func (g *router) enable(ctx context.Context) error {
@@ -156,12 +161,24 @@ func (g *router) enable(ctx context.Context) error {
 		}
 		udp.Close()
 	}
-	return g.install(ctx)
+	g.owner = guardToken()
+	g.ipv6 = !missing("/proc/net/if_inet6")
+	if err := g.install(ctx); err != nil {
+		return err
+	}
+	g.baseline = make(map[string]string)
+	return nil
 }
 func (g *router) install(ctx context.Context) error {
 	for _, cmd := range []string{"ip -4 rule show", "ip -4 route show table all"} {
 		out, err := g.check(ctx, cmd)
 		if err != nil || reservedRoute.MatchString(out) {
+			return errRoute
+		}
+	}
+	if g.ipv6 {
+		out, err := g.check(ctx, "ip -6 rule show")
+		if err != nil || hasPriority(out, fencePref) {
 			return errRoute
 		}
 	}
@@ -172,14 +189,24 @@ func (g *router) install(ctx context.Context) error {
 			_ = g.disable()
 		}
 	}()
+	// Policy routing survives a netfilter reset. Local destinations and the
+	// marked TPROXY route are resolved first. Only packets arriving from the
+	// selected LAN reach this fallback, never Xray's own outgoing sockets.
+	for _, family := range g.families() {
+		base := "ip -" + family + " rule "
+		fence := " pref " + fencePref + " iif " + g.info.LAN + " type blackhole"
+		if g.apply(ctx, base+"show", base+"add"+fence, base+"del"+fence, "") != nil {
+			return errRoute
+		}
+	}
 	route := " local 0.0.0.0/0 dev lo table " + routeTable
 	rule := " pref " + preference + " fwmark " + fwMark + " lookup " + routeTable
-	if g.apply(ctx, "ip -4 route add"+route, "ip -4 route del"+route, "") != nil ||
-		g.apply(ctx, "ip -4 rule add"+rule, "ip -4 rule del"+rule, "") != nil {
+	if g.apply(ctx, routes4, "ip -4 route add"+route, "ip -4 route del"+route, "") != nil ||
+		g.apply(ctx, rules4, "ip -4 rule add"+rule, "ip -4 rule del"+rule, "") != nil {
 		return errRoute
 	}
 	if g.info.Firewall == "nft" {
-		if err := g.apply(ctx, "nft -f -", "nft delete table inet bloom_next", g.ruleset()); err != nil {
+		if err := g.apply(ctx, mainTable, "nft -f -", "nft delete table inet bloom_next", g.ruleset()); err != nil {
 			return err
 		}
 	} else if err := g.legacy(ctx); err != nil {
@@ -197,17 +224,21 @@ func (g *router) disable() error {
 	defer cancel()
 	for len(g.undo) > 0 {
 		n := len(g.undo) - 1
-		if _, err := g.run(ctx, g.undo[n]); err != nil {
+		if err := g.remove(ctx, g.undo[n]); err != nil {
 			return errRoute
 		}
 		g.undo = g.undo[:n]
 	}
+	g.baseline = nil
+	g.info.RouteError = false
 	return nil
 }
 
 func (g *router) ruleset() string {
 	return fmt.Sprintf(`create table inet bloom_next
 table inet bloom_next {
+ chain owner_%[6]s {
+ }
  chain guard {
   type filter hook forward priority -152; policy accept;
   iifname "%[1]s" counter drop
@@ -231,5 +262,5 @@ table inet bloom_next {
   meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:%[4]d meta mark set %[2]s accept
  }
 }
-`, g.info.LAN, fwMark, dnsPort, proxyPort, g.address)
+`, g.info.LAN, fwMark, dnsPort, proxyPort, g.address, g.owner)
 }

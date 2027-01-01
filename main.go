@@ -233,6 +233,8 @@ func main() {
 	go controller.updates.watch(ctx)
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); controller.watch(ctx) }()
+	lanDone := make(chan struct{})
+	go func() { defer close(lanDone); controller.watchLAN(ctx) }()
 	feedsDone := make(chan struct{})
 	go func() { defer close(feedsDone); controller.watchFeeds(ctx) }()
 	go func() { result <- srv.Serve(listener) }()
@@ -243,6 +245,7 @@ func main() {
 	}
 	stop()
 	controller.shutdown()
+	<-lanDone
 	<-watchDone
 	<-feedsDone
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

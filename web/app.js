@@ -206,6 +206,13 @@ const words = {
     autoText: 'После двух сбоев HTTPS искать рабочий сервер в том же источнике. Включает перезапуск Xray.',
     stats: 'Перезапуски — {restarts} · Смены сервера — {switches}',
     wanStats: 'Смены WAN — {wanChanges}',
+    repairStats: 'Восстановлений правил — {repairs}',
+    routeWarning: 'Защита сети не подтверждена',
+    route_unverified:
+      'Bloom не смог проверить или восстановить правила LAN. Возможен прямой выход в сеть. Проверьте файрвол и маршруты на роутере.',
+    routeRetry:
+      'Bloom повторяет проверку правил для {lan}. До восстановления приостановите передачу данных на устройствах этой сети.',
+    dnsUnknown: 'Не удалось подтвердить, что DNS-запросы устройств идут через VPN.',
     stopRetry: 'Отменить повторные попытки',
     interval: 'Проверка {host} каждые {seconds} с',
     retry: 'Повторный запуск',
@@ -332,6 +339,8 @@ const words = {
     releaseTitle: 'Разрешить обычную маршрутизацию?',
     releaseText: 'Bloom удалит свои правила. Устройства в этой сети смогут выходить в интернет напрямую.',
     routing: 'Интерфейс {lan} · DNS через VLESS — {dns} · {firewall}',
+    routingConfig: 'Интерфейс {lan} · Настроенный DNS — {dns} · {firewall}',
+    guardReview: 'Защита при запуске включена. Проверьте действующие правила LAN.',
     clean: 'Повторить очистку',
     disk: 'Ссылки сохранены на устройстве без шифрования.',
     link: 'Ссылка VLESS',
@@ -620,6 +629,13 @@ const words = {
     autoText: 'After two failed HTTPS checks, try another server from the same source. Also restarts Xray.',
     stats: 'Restarts · {restarts}  /  Server changes · {switches}',
     wanStats: 'WAN changes · {wanChanges}',
+    repairStats: 'Rule repairs · {repairs}',
+    routeWarning: 'LAN protection unverified',
+    route_unverified:
+      'Bloom could not verify or restore the LAN rules. Traffic may go directly to the internet. Check the router firewall and routes.',
+    routeRetry:
+      'Bloom is rechecking the rules for {lan}. Pause traffic on this network until protection is restored.',
+    dnsUnknown: 'Bloom could not confirm that device DNS queries go through the VPN.',
     stopRetry: 'Stop retrying',
     interval: 'Check {host} every {seconds} s',
     retry: 'Retrying',
@@ -743,6 +759,8 @@ const words = {
     releaseText:
       'Bloom will remove its rules. Devices on this network may connect to the internet directly.',
     routing: 'Interface {lan} · DNS over VLESS — {dns} · {firewall}',
+    routingConfig: 'Interface {lan} · Configured DNS — {dns} · {firewall}',
+    guardReview: 'Startup protection is on. Check the current LAN rules.',
     clean: 'Retry cleanup',
     disk: 'Links are stored unencrypted on this device.',
     link: 'VLESS link',
@@ -1272,11 +1290,18 @@ function renderRecovery(disabled) {
   fill('recoverText', t(state.gateway ? 'recoverText' : 'recoverLocal'));
   fill('restoreText', t(persistent ? 'restoreText' : 'need_state'));
   fill('autoText', t(probeHost ? 'autoText' : 'need_probe'));
-  const code = offline ? 'unknown' : !running && monitor.state !== 'retry' ? 'inactive' : monitor.state;
+  const code = offline
+    ? 'unknown'
+    : state.gateway?.routeError
+      ? 'routeWarning'
+      : !running && monitor.state !== 'retry'
+        ? 'inactive'
+        : monitor.state;
   fill('healthState', code ? t(code === 'switched' ? 'autoSwitched' : code) : '');
   $('healthState').hidden = !code;
   const info = [format('stats', monitor)];
   if (state.gateway) info.push(format('wanStats', monitor));
+  if (state.gateway?.repairs) info.push(format('repairStats', state.gateway));
   if (options.auto && probeHost)
     info.push(format('interval', { host: probeHost, seconds: monitor.interval }));
   fill('recoveryInfo', info.join(' · '));
@@ -1554,8 +1579,10 @@ function renderNetwork(disabled) {
   fill('activeMode', t(g.parallel ? 'dnsParallel' : g.fallbacks?.length ? 'dnsSequential' : 'dnsOne'));
   fill(
     'dnsHint',
-    t(state.running ? 'dnsVia' : g.armed || g.guarded ? 'dnsHeld' : 'dnsStopped') +
-      (g.lastDNS ? ' ' + format('lastDNS', { dns: g.lastDNS }) : ''),
+    g.routeError
+      ? t('dnsUnknown')
+      : t(state.running ? 'dnsVia' : g.armed || g.guarded ? 'dnsHeld' : 'dnsStopped') +
+          (g.lastDNS ? ' ' + format('lastDNS', { dns: g.lastDNS }) : ''),
   );
 }
 $('reconnect').onclick = () => perform('reconnect');
@@ -1726,9 +1753,17 @@ $('legacyForm').onsubmit = async (e) => {
 function renderMaintenance(disabled) {
   const { gateway, updates } = state;
   $('guardInfo').hidden = !gateway?.bootGuard;
-  $('guardInfo').classList.toggle('warn', !!gateway?.guardError);
+  $('guardInfo').classList.toggle('warn', !!gateway?.guardError || !!gateway?.routeError);
   $('guardInfo').querySelector('span').textContent = gateway?.bootGuard
-    ? t(gateway.guardError ? 'guard_failed' : gateway.armed ? 'guardArmed' : 'guardReady')
+    ? t(
+        gateway.guardError
+          ? 'guard_failed'
+          : gateway.armed
+            ? gateway.routeError
+              ? 'guardReview'
+              : 'guardArmed'
+            : 'guardReady',
+      )
     : '';
   fill('appVersion', state.version);
   const code = busy === 'check-update' ? 'checking' : updates.state;
@@ -1921,7 +1956,9 @@ function render() {
   for (const node of document.querySelectorAll('[data-i]')) node.textContent = t(node.dataset.i);
   const inside = !!state;
   document.body.classList.toggle('inside', inside);
-  document.body.classList.toggle('running', !!state?.running && !offline);
+  const unsafe = !!state?.gateway?.routeError && !offline;
+  document.body.classList.toggle('running', !!state?.running && !offline && !unsafe);
+  document.body.classList.toggle('route-warning', unsafe);
   for (const id of [
     'facts',
     'logout',
@@ -1946,9 +1983,9 @@ function render() {
   $('library').hidden = !inside;
   $('releaseGuard').hidden =
     !gate || state.running || (!gate.guarded && !gate.pending && !gate.armed && !gate.guardError);
-  const notice = offline ? 'unavailable' : message || state?.failure || '';
+  const notice = offline ? 'unavailable' : unsafe ? 'route_unverified' : message || state?.failure || '';
   showNotice(notice);
-  $('notice').classList.toggle('error', offline || isError || (!message && !!state?.failure));
+  $('notice').classList.toggle('error', offline || unsafe || isError || (!message && !!state?.failure));
   if (!inside) {
     fill('status', t('title'));
     fill('summary', t('intro'));
@@ -1978,25 +2015,42 @@ function render() {
     ),
   );
   $('routing').hidden = !gate;
-  fill('routing', gate ? format('routing', gate) : '');
+  fill(
+    'routing',
+    gate ? format(running && !offline && gate.guarded ? 'routing' : 'routingConfig', gate) : '',
+  );
   if (gate && !offline) {
     const blocked = !running && (gate.guarded || gate.armed);
     fill(
       'status',
-      t(gate.pending ? 'clean' : blocked ? 'lanBlocked' : running ? 'lanOn' : profile ? 'lanOff' : 'add'),
+      t(
+        gate.pending
+          ? 'clean'
+          : unsafe
+            ? 'routeWarning'
+            : blocked
+              ? 'lanBlocked'
+              : running
+                ? 'lanOn'
+                : profile
+                  ? 'lanOff'
+                  : 'add',
+      ),
     );
     fill(
       'summary',
       format(
         gate.pending
           ? 'cleanup_failed'
-          : blocked
-            ? 'blockedHint'
-            : running
-              ? state.region === 'vpn'
-                ? 'lanHint'
-                : 'regionInUse'
-              : 'lanWarning',
+          : unsafe
+            ? 'routeRetry'
+            : blocked
+              ? 'blockedHint'
+              : running
+                ? state.region === 'vpn'
+                  ? 'lanHint'
+                  : 'regionInUse'
+                : 'lanWarning',
         { ...gate, name: regionTitle(state.region) },
       ),
     );
@@ -2106,6 +2160,8 @@ async function perform(action, body) {
     )
       diagnostic = '';
     if (data.failure && data.failure !== state?.failure && action === 'state') announce('');
+    if (state?.gateway?.routeError && !data.gateway?.routeError && message === 'route_unverified')
+      announce('');
     state = data;
     received = performance.now();
     if (action === 'diagnose') {
@@ -2142,21 +2198,22 @@ async function perform(action, body) {
       return;
     }
     if (
-      [
-        'select',
-        'connect',
-        'reconnect',
-        'dns',
-        'quic',
-        'disconnect',
-        'rules',
-        'schedule',
-        'options',
-        'check-update',
-        'auto-update',
-        'update',
-      ].includes(action) &&
-      auth
+      auth &&
+      (key === 'route_unverified' ||
+        [
+          'select',
+          'connect',
+          'reconnect',
+          'dns',
+          'quic',
+          'disconnect',
+          'rules',
+          'schedule',
+          'options',
+          'check-update',
+          'auto-update',
+          'update',
+        ].includes(action))
     ) {
       diagnostic = '';
       try {

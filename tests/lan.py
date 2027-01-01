@@ -462,6 +462,17 @@ def browser_test(state):
                 + "\n"
             )
             browser.stdin.flush()
+            assert browser.stdout.readline().strip() == "conflict"
+            foreign = " pref 10562 fwmark 0x8888 lookup 22222"
+            run("ip -4 rule add" + foreign)
+            try:
+                browser.stdin.write("reserved\n")
+                browser.stdin.flush()
+                assert browser.stdout.readline().strip() == "verified"
+            finally:
+                run("ip -4 rule del" + foreign)
+            browser.stdin.write("released\n")
+            browser.stdin.flush()
             assert browser.stdout.readline().strip() == "crash"
             kill_proxy(bloom.pid)
             browser.stdin.write("stopped\n")
@@ -515,6 +526,13 @@ def exercise(backend, folder):
         run("ip -4 rule add pref 20123 fwmark 0x1234 lookup 22222")
         echo(ROUTER, [53, 8080])
         before = run("ip -4 rule show")
+        before6 = run("ip -6 rule show")
+        if backend == "iptables":
+            # Only the fresh lab namespace created by isolated() is ever replayed.
+            clean_tables = [
+                run(f"iptables-legacy-save -t {name}")
+                for name in ("filter", "nat", "mangle")
+            ]
         cmd = [
             APP,
             "-xray",
@@ -917,6 +935,61 @@ def exercise(backend, folder):
             request = api(bloom, data)
             assert wait_for(lambda s: s["running"])["gateway"]["armed"]
             tunnel()
+            # Freeze only the lab service so that no repair can race the checks
+            # of the independent routing policy. The guest Xray remains alive.
+            os.kill(bloom.pid, signal.SIGSTOP)
+            try:
+                if backend == "nft":
+                    run("nft delete table inet bloom_next")
+                    run("nft delete table inet bloom_boot_0123456789abcdef")
+                else:
+                    for table in clean_tables:
+                        assert "bloom" not in table.lower()
+                        subprocess.run(
+                            ["iptables-legacy-restore"],
+                            input=table,
+                            text=True,
+                            timeout=4,
+                            check=True,
+                        )
+                check("tcp", SITE, 8000, "blocked")
+                check("udp", SITE, 8000, "blocked")
+                check("udp", SITE, 53, "blocked")
+                check("tcp", V6, 8000, "blocked")
+                check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
+            finally:
+                os.kill(bloom.pid, signal.SIGCONT)
+            restored = wait_for(
+                lambda s: s["gateway"]["repairs"] > 0 and s["gateway"]["guarded"]
+            )
+            assert restored["gateway"]["armed"] and restored["monitor"]["restarts"] == 0
+            tunnel()
+            # Simulate lost policy routing and a collision with a different
+            # service. A healthy local HTTPS probe cannot clear a LAN warning.
+            run("ip -4 rule del pref 10561 fwmark 0x424c lookup 213")
+            assert request("reconnect")["gateway"]["guarded"]
+            tunnel()
+            foreign = " pref 10562 fwmark 0x8888 lookup 22222"
+            run("ip -4 rule add" + foreign)
+            try:
+                snapshot = run("ip -4 rule show")
+                assert request("diagnose", 409)["error"] == "route_unverified"
+                unhealthy = request("state")
+                assert (
+                    unhealthy["running"]
+                    and unhealthy["gateway"]["routeError"]
+                    and not unhealthy["gateway"]["guarded"]
+                )
+                assert snapshot == run("ip -4 rule show")
+            finally:
+                run("ip -4 rule del" + foreign)
+            tunnel()
+            assert request("state")["gateway"]["guarded"]
+            print(
+                backend,
+                "firewall reset, independent forwarding block, recovery and conflict OK",
+                flush=True,
+            )
         check("udp", ROUTER, 53, "blocked")
         check("tcp", SITE, 8000, "blocked")
         with process(service, stdout=subprocess.PIPE, text=True) as bloom:
@@ -972,6 +1045,7 @@ def exercise(backend, folder):
             browser_test(ui)
         direct()
         assert before == run("ip -4 rule show")
+        assert before6 == run("ip -6 rule show")
         assert "table 213" not in run("ip -4 route show table all")
         if backend == "nft":
             assert "bloom_next" not in run("nft list tables")

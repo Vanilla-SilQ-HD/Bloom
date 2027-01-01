@@ -33,7 +33,7 @@ async function run() {
       if (process.env.BLOOM_TEST_SHOTS)
         await p.screenshot({
           path: path.join(process.env.BLOOM_TEST_SHOTS, label + '.png'),
-          fullPage: !label.startsWith('schedule-'),
+          fullPage: !label.startsWith('schedule-') && !label.startsWith('routing-warning-'),
         });
     };
     p.setDefaultTimeout(10500);
@@ -68,6 +68,31 @@ async function run() {
     await click('powerBtn');
     await wait('Маршруты активны');
     await wait('Защита при запуске включена');
+    console.log('conflict');
+    assert.equal((await input.next()).value, 'reserved');
+    await click('checkBtn');
+    await wait('Защита сети не подтверждена');
+    await wait('Настроенный DNS');
+    assert.equal(await p.locator('#status').textContent(), 'Защита сети не подтверждена');
+    assert(!(await p.locator('#dnsHint').textContent()).includes('проходят через VPN'));
+    assert(!(await p.locator('body').evaluate((node) => node.classList.contains('running'))));
+    await shot('routing-warning-ru');
+    await click('en');
+    await wait('LAN protection unverified');
+    await wait('Configured DNS');
+    assert(!(await p.locator('#routing').textContent()).includes('DNS over VLESS'));
+    await shot('routing-warning-en');
+    await p.setViewportSize({ width: 320, height: 780 });
+    await shot('routing-warning-small');
+    await p.setViewportSize({ width: 1380, height: 890 });
+    await click('ru');
+    console.log('verified');
+    assert.equal((await input.next()).value, 'released');
+    await click('checkBtn');
+    await wait('Маршруты активны');
+    await wait('Получен ответ по HTTPS');
+    await wait('DNS через VLESS');
+    assert(!(await p.locator('body').evaluate((node) => node.classList.contains('route-warning'))));
     await click('changeDNS');
     await p.locator('#dnsBackups').fill('198.51.100.53');
     await p.locator('#dnsForm [type=submit]').click();

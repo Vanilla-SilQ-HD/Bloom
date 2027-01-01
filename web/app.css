@@ -298,6 +298,17 @@ p {
 .running #flower {
   animation: drift 110s linear infinite;
 }
+.route-warning #status,
+.route-warning .kicker {
+  color: #ffda9d;
+}
+.route-warning #healthState {
+  color: #8d321d;
+  background: #fae9df;
+}
+.route-warning #art {
+  opacity: 0.18;
+}
 @keyframes drift {
   to {
     transform: rotate(360deg);

@@ -25,7 +25,7 @@ type manager struct {
 	checkURL    string
 	systemCA    bool
 	book        catalog
-	gate        gateway
+	gate        *router
 	guard       *startupGuard
 	updates     *updater
 	store       func(catalog) error
@@ -127,6 +127,9 @@ func (m *manager) state() status {
 	s.Persistent = m.store != nil
 	if m.gate != nil {
 		s.Gateway = m.gate.status()
+		if s.Gateway.RouteError {
+			s.Failure = "route_unverified"
+		}
 		settings := m.dnsSettings()
 		s.Gateway.DNS = settings.Primary
 		s.Gateway.Fallbacks = slices.Clone(settings.Fallbacks)
@@ -136,7 +139,7 @@ func (m *manager) state() status {
 		}
 		if m.guard != nil {
 			s.Gateway.BootGuard = true
-			s.Gateway.Armed = m.guard.active
+			s.Gateway.Armed = m.guard.active && !m.guard.failed
 			s.Gateway.GuardError = m.guard.failed
 		}
 	}
@@ -175,7 +178,7 @@ func (m *manager) shutdown() {
 
 func (m *manager) start(ctx context.Context) string {
 	if m.child != nil {
-		return ""
+		return m.checkLAN(ctx)
 	}
 	selected := m.book.server(m.book.active)
 	if selected == nil {
@@ -200,6 +203,10 @@ func (m *manager) start(ctx context.Context) string {
 				return "cleanup_failed"
 			}
 			return "route_failed"
+		}
+		if code := m.checkLAN(ctx); code != "" {
+			probe.Close()
+			return code
 		}
 		// Once the rules are live, even an unsuccessful Xray launch must
 		// keep them until an explicit disconnect or a normal shutdown.
@@ -445,7 +452,9 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 			m.failure = code
 		}
 	case "diagnose":
-		outcome, code = m.diagnose(ctx)
+		if code = m.checkLAN(ctx); code == "" {
+			outcome, code = m.diagnose(ctx)
+		}
 	case "options":
 		code = m.setOptions(ctx, cmd.Options)
 	case "state":

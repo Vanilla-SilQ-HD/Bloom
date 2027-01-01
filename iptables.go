@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strconv"
 )
 
@@ -11,16 +10,16 @@ import (
 func (g *router) legacy(ctx context.Context) error {
 	intf := " -i " + g.info.LAN
 	base := "iptables -w 2 -t mangle "
-	chain := "BLOOM_NEXT"
-	if g.apply(ctx, base+"-N "+chain, base+"-X "+chain, "") != nil {
+	chain := g.chain()
+	if g.apply(ctx, base+"-S", base+"-N "+chain, base+"-X "+chain, "") != nil {
 		return errRoute
 	}
 	add := func(rule string) error {
-		return g.apply(ctx, base+"-A "+chain+rule, base+"-D "+chain+rule, "")
+		return g.apply(ctx, base+"-S", base+"-A "+chain+rule, base+"-D "+chain+rule, "")
 	}
 	insert := func(exe, hook, rule string) error {
-		args := hook + intf + " -m comment --comment bloom_next" + rule
-		return g.apply(ctx, exe+"-I "+args, exe+"-D "+args, "")
+		args := hook + intf + " -m comment --comment " + g.tag() + rule
+		return g.apply(ctx, exe+"-S", exe+"-I "+args, exe+"-D "+args, "")
 	}
 	protocols := []string{"tcp", "udp"}
 	target := func(port int) string {
@@ -45,7 +44,7 @@ func (g *router) legacy(ctx context.Context) error {
 		}
 	}
 	executables := []string{"iptables -w 2 "}
-	if _, err := os.Stat("/proc/net/if_inet6"); !os.IsNotExist(err) {
+	if g.ipv6 {
 		executables = append(executables, "ip6tables -w 2 ")
 	}
 	for _, exe := range executables {
@@ -60,8 +59,8 @@ func (g *router) legacy(ctx context.Context) error {
 		}
 	}
 	for _, proto := range protocols {
-		args := "INPUT !" + intf + " -d " + g.address + " -p " + proto + " --dport " + strconv.Itoa(dnsPort) + " -m comment --comment bloom_next -j DROP"
-		if g.apply(ctx, "iptables -w 2 -I "+args, "iptables -w 2 -D "+args, "") != nil {
+		args := "INPUT !" + intf + " -d " + g.address + " -p " + proto + " --dport " + strconv.Itoa(dnsPort) + " -m comment --comment " + g.tag() + " -j DROP"
+		if g.apply(ctx, "iptables -w 2 -S", "iptables -w 2 -I "+args, "iptables -w 2 -D "+args, "") != nil {
 			return errRoute
 		}
 		if insert("iptables -w 2 -t nat ", "PREROUTING", " -p "+proto+" --dport 53 -j DNAT --to-destination "+g.address+":"+strconv.Itoa(dnsPort)) != nil {
