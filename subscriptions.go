@@ -153,40 +153,52 @@ func publicDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	return nil, errors.New("unavailable")
 }
 
-func fetchFeed(ctx context.Context, raw string) (string, string) {
+type feedDocument struct {
+	text  string
+	hours int
+}
+
+func (m *manager) fetchDocument(ctx context.Context, raw string) (feedDocument, string) {
+	if m.fetch != nil {
+		return m.fetch(ctx, raw)
+	}
 	tr := &http.Transport{DialContext: publicDial, MaxResponseHeaderBytes: 32768, DisableKeepAlives: true, TLSHandshakeTimeout: 5 * time.Second}
 	defer tr.CloseIdleConnections()
 	return readFeed(ctx, raw, tr)
 }
 
-func readFeed(ctx context.Context, raw string, transport http.RoundTripper) (string, string) {
+func readFeed(ctx context.Context, raw string, transport http.RoundTripper) (feedDocument, string) {
 	if _, ok := feedURL(raw); !ok {
-		return "", "invalid_url"
+		return feedDocument{}, "invalid_url"
 	}
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
-		return "", "invalid_url"
+		return feedDocument{}, "invalid_url"
 	}
 	req.Header.Set("Accept", "text/plain, application/octet-stream")
 	req.Header.Set("User-Agent", "Bloom/next")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "feed_unavailable"
+		return feedDocument{}, "feed_unavailable"
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "feed_unavailable"
+		return feedDocument{}, "feed_unavailable"
 	}
 	if resp.ContentLength > maxFeed {
-		return "", "limit"
+		return feedDocument{}, "limit"
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFeed+1))
 	if err != nil {
-		return "", "feed_unavailable"
+		return feedDocument{}, "feed_unavailable"
 	}
 	if len(data) > maxFeed {
-		return "", "limit"
+		return feedDocument{}, "limit"
 	}
-	return string(data), ""
+	hours, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Profile-Update-Interval")))
+	if err != nil || hours < 1 || hours > 168 {
+		hours = 0
+	}
+	return feedDocument{text: string(data), hours: hours}, ""
 }

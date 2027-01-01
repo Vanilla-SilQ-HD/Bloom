@@ -185,10 +185,10 @@ func (p *profile) outbound(systemCA bool) object {
 // The operator supplies the Xray executable. No raw JSON, outbound fallback,
 // insecure certificate switch, or arbitrary CLI arguments can enter via a link.
 func (p *profile) config(port int, systemCA bool, extra ...object) ([]byte, error) {
-	return p.configWithRules(port, systemCA, nil, false, extra...)
+	return p.configWithRules(port, systemCA, catalog{}, extra...)
 }
 
-func (p *profile) configWithRules(port int, systemCA bool, rules []route, blockQUIC bool, extra ...object) ([]byte, error) {
+func (p *profile) configWithRules(port int, systemCA bool, book catalog, extra ...object) ([]byte, error) {
 	inbounds := []object{{
 		"listen": "127.0.0.1", "port": port, "protocol": "socks",
 		"settings": object{"auth": "noauth", "udp": false},
@@ -199,7 +199,9 @@ func (p *profile) configWithRules(port int, systemCA bool, rules []route, blockQ
 		"outbounds": []object{p.outbound(systemCA)},
 	}
 	if len(extra) > 0 {
-		applyRoutes(config, rules, blockQUIC)
+		if err := applyRoutes(config, book); err != nil {
+			return nil, err
+		}
 	}
 	return json.Marshal(config)
 }

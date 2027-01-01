@@ -29,6 +29,8 @@ PEER = "10.77.0.1"
 # An address classified as public, assigned only inside the isolated peer.
 # There is no physical or virtual connection to the host network.
 FEED = "11.200.200.201"
+RU_IP = "77.88.55.55"
+TELEGRAM_IP = "149.154.167.51"
 APP = os.environ["BLOOM_TEST_APP"]
 XRAY = os.environ["BLOOM_TEST_XRAY"]
 TIMEOUT = 0.65
@@ -177,6 +179,7 @@ class Web(http.server.BaseHTTPRequestHandler):
             self.end_headers()
         elif self.path == "/feed/private":
             self.send_response(200)
+            self.send_header("Profile-Update-Interval", "6")
             self.end_headers()
             self.wfile.write(self.server.feed.encode())
         else:
@@ -232,9 +235,11 @@ def provider(cert, key):
     run(f"ip -6 addr add {V6}/64 dev eth0 nodad")
     run("ip route add 192.168.9.0/24 via 10.77.0.2")
     run("ip -6 route add 2001:db8:1::/64 via 2001:db8:2::2")
-    for host in (SITE, DNS, BACKUP, FAIL_DNS, FAIL_DNS2, FEED):
+    for host in (SITE, DNS, BACKUP, FAIL_DNS, FAIL_DNS2, FEED, RU_IP, TELEGRAM_IP):
         run(f"ip addr add {host}/32 dev lo")
     echo(SITE, [443, 8000, 53])
+    echo(RU_IP, [8000])
+    echo(TELEGRAM_IP, [8000])
     echo(PEER, [8000])
     echo(DNS, [53])
     echo(BACKUP, [53])
@@ -271,7 +276,15 @@ def provider(cert, key):
                             "action": "allow",
                             "ip": [
                                 host + "/32"
-                                for host in (SITE, DNS, BACKUP, FAIL_DNS, FAIL_DNS2)
+                                for host in (
+                                    SITE,
+                                    DNS,
+                                    BACKUP,
+                                    FAIL_DNS,
+                                    FAIL_DNS2,
+                                    RU_IP,
+                                    TELEGRAM_IP,
+                                )
                             ],
                         },
                         {"action": "block"},
@@ -439,7 +452,11 @@ def exercise(backend, folder):
     os.environ["XTABLES_LOCKFILE"] = str(folder / "xtables.lock")
     Path("/proc/sys/net/ipv4/ip_forward").write_text("1")
     Path("/proc/sys/net/ipv6/conf/all/forwarding").write_text("1")
-    with node("lan0", "client") as ask, node("wan0", "provider", cert, key):
+    with (
+        node("lan0", "client") as ask,
+        node("wan0", "provider", cert, key),
+        contextlib.ExitStack() as tasks,
+    ):
         run(f"ip addr add {ROUTER}/24 dev lan0")
         run("ip -6 addr add 2001:db8:1::1/64 dev lan0 nodad")
         run("ip addr add 10.77.0.2/24 dev wan0")
@@ -530,6 +547,69 @@ def exercise(backend, folder):
                     check(proto, dest, 53, "192.0.2.53")
             check("udp", SITE, 443, f"{SITE} {SITE}")
 
+        def regional_profiles():
+            saved = run("ip -4 rule show")
+            via = f"{SITE} {SITE}"
+            local = f"{SITE} 10.77.0.2"
+
+            def use(region, entries=(), rules=()):
+                s = request(
+                    "rules",
+                    rules=rules,
+                    region=region,
+                    vpnList=entries,
+                    confirmDirect=True,
+                )
+                assert (
+                    s["region"] == region and s["gateway"]["guarded"] and s["running"]
+                )
+                assert request("diagnose")["diagnostic"] == "https"
+                for proto in ("tcp", "udp"):
+                    check(proto, SITE, 53, "192.0.2.53")
+
+            assert (
+                request("rules", 409, rules=[], region="russia")["error"]
+                == "confirm_region"
+            )
+            assert (
+                request(
+                    "rules", 409, rules=[], region="lists-only", confirmDirect=True
+                )["error"]
+                == "empty_vpn_list"
+            )
+            check("http:sample.ru", SITE, 8000, via)
+            use("russia")
+            check("http:sample.ru", SITE, 8000, local)
+            check("http:sample.test", SITE, 8000, via)
+            check("udp", RU_IP, 8000, f"{RU_IP} 10.77.0.2")
+            use(
+                "russia-noads",
+                ["*.keep.ru"],
+                [{"kind": "domain", "target": "secure.ru", "action": "vpn"}],
+            )
+            check("http:sample.ru", SITE, 8000, local)
+            check("http:secure.ru", SITE, 8000, via)
+            check("http:sub.keep.ru", SITE, 8000, via)
+            check("http:ad.doubleclick.net", SITE, 8000, "blocked")
+            use("blocked-only")
+            check("http:sample.test", SITE, 8000, local)
+            for name in ("www.youtube.com", "t.me"):
+                check("http:" + name, SITE, 8000, via)
+            check("udp", TELEGRAM_IP, 8000, f"{TELEGRAM_IP} {TELEGRAM_IP}")
+            use("lists-only", ["sample.test", RU_IP])
+            check("http:sub.sample.test", SITE, 8000, via)
+            check("http:other.test", SITE, 8000, local)
+            check("udp", RU_IP, 8000, f"{RU_IP} {RU_IP}")
+            check("udp", PEER, 8000, "blocked")
+            use("vpn")
+            tunnel()
+            assert run("ip -4 rule show") == saved
+            print(
+                backend,
+                "regional profiles, exceptions, ad blocking, VPN lists and protected DNS OK",
+                flush=True,
+            )
+
         def resolver_changes():
             saved = run("ip -4 rule show")
             assert (
@@ -599,6 +679,33 @@ def exercise(backend, folder):
             request = api(bloom)
             s = request("subscribe", link=f"https://{FEED}:7443/feed/private")
             assert len(s["servers"]) == 3 and s["persistent"]
+            # Run a second instance with one overdue feed while the gateway
+            # tests run. It must refresh over HTTPS without a UI or a tunnel.
+            target = folder / "refresh" / "catalog.json"
+            target.parent.mkdir(mode=0o700)
+            saved = json.loads((folder / "data" / "catalog.json").read_bytes())
+            saved["schedule"] = {"enabled": True, "hours": 12}
+            saved["sources"][0].update(updated=1, refreshHours=1, providerHours=0)
+            saved["servers"] = [
+                s for s in saved["servers"] if s["key"] == saved["active"]
+            ]
+            target.write_text(json.dumps(saved))
+            target.chmod(0o600)
+            worker = tasks.enter_context(
+                process(
+                    [
+                        APP,
+                        "-state",
+                        str(target.parent),
+                        "-port",
+                        "18766",
+                        "-socks",
+                        "18808",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                )
+            )
+            refresh_deadline = time.monotonic() + 22
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
                 busy.bind((ROUTER, 19453))
                 assert request("connect", 409)["error"] == "route_failed"
@@ -614,6 +721,7 @@ def exercise(backend, folder):
             assert request("connect")["gateway"]["guarded"]
             tunnel()
             policies()
+            regional_profiles()
             resolver_changes()
             check("tcp", V6, 8000, "blocked")
             print(
@@ -739,6 +847,19 @@ def exercise(backend, folder):
             print(
                 backend, "recovery, restart and automatic HTTPS failover OK", flush=True
             )
+        while True:
+            assert worker.poll() is None
+            refreshed = json.loads(target.read_bytes())
+            if refreshed["sources"][0]["updated"] > 1:
+                break
+            assert time.monotonic() < refresh_deadline, (
+                "overdue HTTPS subscription not refreshed"
+            )
+            time.sleep(0.1)
+        assert len(refreshed["servers"]) == 3 and refreshed["active"] == saved["active"]
+        assert refreshed["sources"][0]["providerHours"] == 6
+        assert refreshed["sources"][0]["refreshHours"] == 1
+        print(backend, "scheduled HTTPS refresh after restart OK", flush=True)
         broken = cmd.copy()
         broken[broken.index("-xray") + 1] = "/bin/false"
         with process(broken, stdout=subprocess.PIPE, text=True) as bloom:

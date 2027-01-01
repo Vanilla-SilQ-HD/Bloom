@@ -17,7 +17,7 @@ type legacyReview struct {
 }
 
 func (c catalog) importable() bool {
-	return len(c.servers) == 0 && len(c.sources) == 0 && len(c.rules) == 0 && !c.resume && c.resolver == "" && c.dns.empty() && !c.blockQUIC
+	return len(c.servers) == 0 && len(c.sources) == 0 && len(c.rules) == 0 && len(c.vpnList) == 0 && c.region == "" && !c.resume && c.resolver == "" && c.dns.empty() && !c.blockQUIC
 }
 
 func (d *dashboard) legacyAction(w http.ResponseWriter, r *http.Request, action string, deadline time.Time) {

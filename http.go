@@ -84,6 +84,15 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			path = "/index.html"
 		}
 		switch path {
+		case "/regional-notices.txt":
+			data, err := regionalData.ReadFile("docs/REGIONAL-DATA.md")
+			if err != nil {
+				reject(w, 404, "unknown")
+				return
+			}
+			h.Set("Content-Type", "text/plain; charset=utf-8")
+			w.Write(data)
+			return
 		case "/index.html":
 			h.Set("Content-Type", "text/html; charset=utf-8")
 		case "/app.js":
@@ -109,7 +118,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := strings.TrimPrefix(path, "/api/")
 	switch action {
 	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state",
-		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options",
+		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options", "schedule",
 		"backup", "restore-preview", "restore", "check-update", "auto-update", "update",
 		"migrate-preview", "migrate", "favorite", "rename", "hide", "show-hidden", "dns", "quic", "reconnect":
 	default:
@@ -141,7 +150,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "rules" {
-			limit = 96 << 10
+			limit = (128 << 10) + maxVPNBytes
 		} else if action == "import" {
 			limit = maxFeed + 8192
 		}

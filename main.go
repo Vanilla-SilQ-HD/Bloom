@@ -233,6 +233,8 @@ func main() {
 	go controller.updates.watch(ctx)
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); controller.watch(ctx) }()
+	feedsDone := make(chan struct{})
+	go func() { defer close(feedsDone); controller.watchFeeds(ctx) }()
 	go func() { result <- srv.Serve(listener) }()
 	select {
 	case <-ctx.Done():
@@ -242,6 +244,7 @@ func main() {
 	stop()
 	controller.shutdown()
 	<-watchDone
+	<-feedsDone
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal("Dashboard stopped unexpectedly.")
 	}

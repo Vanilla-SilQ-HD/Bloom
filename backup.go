@@ -80,13 +80,15 @@ func openBackup(raw []byte, pass string) (catalog, error) {
 	// against a different installation's endpoint.
 	c.resume = false
 	c.options.Auto = false
+	c.schedule.Enabled = false
 	return c, nil
 }
 
 type backupRequest struct {
-	Password string `json:"password"`
-	File     []byte `json:"file,omitempty"`
-	Confirm  bool   `json:"confirm,omitempty"`
+	ConfirmRegion string `json:"confirmRegion,omitempty"`
+	Password      string `json:"password"`
+	File          []byte `json:"file,omitempty"`
+	Confirm       bool   `json:"confirm,omitempty"`
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
@@ -161,7 +163,18 @@ func (d *dashboard) backupAction(w http.ResponseWriter, r *http.Request, action 
 				direct++
 			}
 		}
-		reply(w, 200, object{"servers": len(c.servers), "sources": len(c.sources), "rules": len(c.rules), "direct": direct})
+		summary := object{"servers": len(c.servers), "sources": len(c.sources), "rules": len(c.rules), "direct": direct}
+		if c.region != "" {
+			summary["region"] = c.region
+		}
+		if len(c.vpnList) > 0 {
+			summary["vpnList"] = len(c.vpnList)
+		}
+		reply(w, 200, summary)
+		return
+	}
+	if c.region != req.ConfirmRegion {
+		reject(w, 409, "confirm_region")
 		return
 	}
 	d.restoreCatalog(w, r, c, deadline, false)

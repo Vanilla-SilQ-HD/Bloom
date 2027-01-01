@@ -2,6 +2,69 @@
 const $ = (id) => document.getElementById(id);
 const words = {
   ru: {
+    regionTitle: 'Профиль маршрутизации',
+    regionVPN: 'Всё через VPN',
+    regionRU: 'Россия напрямую',
+    regionClean: 'Россия напрямую, без рекламы',
+    regionBlocked: 'Через VPN только заблокированное',
+    regionLists: 'Через VPN только свои списки',
+    regionVPNHint: 'Трафик устройств идёт через VPN, кроме заданных вами исключений.',
+    regionRUHint: 'Российские домены и сети IPv4 идут напрямую. Остальные адреса идут через VPN.',
+    regionCleanHint:
+      'Реклама и трекеры из списка блокируются. Российские домены и сети IPv4 идут напрямую, остальной трафик через VPN.',
+    regionBlockedHint:
+      'Через VPN идут сайты и сети из списка блокировок, YouTube и Telegram. Остальной трафик идёт напрямую.',
+    regionListsHint:
+      'Через VPN идут только адреса из вашего списка и правила «Через VPN». Остальной трафик идёт напрямую.',
+    regionDefaultDirect:
+      'Если имя сайта скрыто или адреса нет в списке, трафик может пойти напрямую. Сайт увидит ваш внешний IP.',
+    regionDirect:
+      'Общие адреса могут совпасть с другими сайтами. При прямом подключении сайт увидит ваш внешний IP.',
+    regionStatus: 'Профиль · {name}',
+    regionInUse:
+      '{lan} · {name}. Часть трафика идёт напрямую. DNS на порту 53 остаётся в VPN. Пересылка IPv6 заблокирована.',
+    regionSources: 'Источники списков · {date}',
+    regionSaved: 'Профиль и правила сохранены.',
+    regionConfirm: 'Применить профиль «{name}»?',
+    confirm_region: 'Отдельно подтвердите профиль с прямым доступом.',
+    empty_vpn_list: 'Добавьте хотя бы один адрес в список VPN или создайте правило «Через VPN».',
+    bad_region: 'Выберите профиль из списка.',
+    listVPN: 'Мой список VPN',
+    listHelp:
+      'Один домен, адрес IPv4 или сеть на строку. До 4096 строк и 256 КиБ. Домены включают поддомены. Строки с # пропускаются.',
+    bad_list:
+      'Проверьте адреса в списке VPN. Укажите домены без https:// или IPv4 с маской сети либо без неё.',
+    list_limit: 'Список VPN превышает 4096 строк или 256 КиБ.',
+    reviewList: 'В списке VPN — {count}.',
+    restoreRegion: 'Восстановить профиль «{name}» и разрешить прямые подключения.',
+    legacyProfile: 'Прежний профиль',
+    legacyRegion: 'После переноса выберите профиль заново. По умолчанию трафик идёт через VPN.',
+    legacySchedule: 'Совместимые интервалы сохранены. Проверьте расписание и включите его отдельно.',
+    schedule: 'Расписание',
+    scheduleHeading: 'Обновление подписок',
+    scheduleHint:
+      'Bloom обращается к провайдерам по HTTPS напрямую с устройства, даже при выключенном VPN. Провайдер видит его внешний IP.',
+    scheduleEnable: 'Обновлять автоматически',
+    scheduleScope: 'Включая новые подписки. Для отдельных источников можно оставить ручное обновление.',
+    defaultInterval: 'Общий интервал',
+    eachHours: 'Каждые {hours} ч',
+    feedAuto: 'по расписанию',
+    feedProvider: 'Провайдер · {hours} ч',
+    manualOnly: 'Только вручную',
+    scheduleHintAuto:
+      'В режиме «Авто» используется интервал провайдера от 1 до 168 часов. Если он не указан, действует общий интервал.',
+    scheduleSaved: 'Расписание подписок сохранено.',
+    planOn: 'Автообновление включено · {hours} ч по умолчанию',
+    planOff: 'Автообновление выключено',
+    autoInterval: 'Авто · {hint}',
+    nextRefresh: 'Следующая проверка · {date}',
+    retryRefresh: 'Повторная попытка · {date}',
+    unknownDate: 'Дата неизвестна',
+    refreshingNow: 'Обновление…',
+    bad_schedule: 'Проверьте интервал и откройте расписание заново. Список подписок мог измениться.',
+    confirm_schedule: 'Подтвердите автоматическое обновление подписок.',
+    refreshHeld:
+      'Список сохранён. Провайдер убрал или изменил выбранный сервер. Выберите другой сервер и обновите подписку вручную.',
     reconnect: 'Переподключить',
     reconnected: 'Соединение запущено заново. Проверьте доступ.',
     favorite: 'Добавить в избранное',
@@ -51,18 +114,17 @@ const words = {
     legacyPreview: 'Проверить файл',
     legacySubmit: 'Перенести данные',
     legacyDone: 'Перенос завершён. Проверьте сервер, DNS и правила перед подключением.',
-    legacyAfter: 'VPN останется выключенным. Подписки не обновятся, пока вы сами не запросите обновление.',
+    legacyAfter: 'VPN и автоматическое обновление подписок останутся выключенными.',
     legacyDNS: 'Проверьте DNS. Неподдерживаемые серверы, исключения и записи hosts пропущены.',
     legacyNetwork: 'Пересылка IPv6 заблокирована. Автоматические исключения пропущены.',
     legacyDevices:
       'Квоты, индивидуальные серверы и параметры DNS устройств не переносятся. По умолчанию используется VPN.',
-    legacyLists:
-      'Региональные профили, готовые списки и секции не переносятся. Остальной трафик пойдёт через VPN.',
+    legacyLists: 'Неподдерживаемые профили, подключённые списки и секции пропущены.',
     legacyDisabled: 'Выключенные правила маршрутизации пропущены.',
     legacyGuard: 'При активной защите LAN потеря VPN блокирует пересылку трафика.',
     legacyAccess: 'Данные старого прокси, идентификатор устройства и параметры терминала пропущены.',
     legacyEngine: 'Настройки AntiDPI, мультиплексирования и обработки пакетов пропущены.',
-    legacyJobs: 'Расписания, автообновления и автоматический выбор сервера не перенесены.',
+    legacyJobs: 'Перезагрузка по расписанию, автообновление Bloom и автовыбор сервера отключены.',
     legacyNames: 'Проверьте названия, избранное и скрытые серверы. Часть настроек не удалось сопоставить.',
     chooseAgain:
       'Прежний выбор не удалось восстановить однозначно. Выберите сервер в списке перед подключением.',
@@ -121,7 +183,7 @@ const words = {
     importHelp: 'Выберите зашифрованную копию Bloom next. Сначала вы сможете проверить её содержимое.',
     backupSummary: 'Серверы — {servers} · Подписки — {sources} · Правила — {rules} · Напрямую — {direct}',
     replaceHelp:
-      'Текущие данные будут заменены. VPN останется выключенным, автовыбор сервера нужно включить заново.',
+      'Данные будут заменены. VPN, автовыбор сервера и обновление подписок по расписанию останутся выключенными.',
     replaceMemory: 'Изменения сохранятся только до остановки Bloom.',
     downloadBackup: 'Скачать копию',
     previewBackup: 'Проверить копию',
@@ -160,7 +222,7 @@ const words = {
       'Не удалось сохранить состояние VPN. При перезапуске может примениться предыдущее состояние.',
     rules: 'Маршрутизация',
     rulesIntro:
-      'Срабатывает первое подходящее правило. Остальной трафик IPv4 по TCP и UDP идёт через VPN. Обычный DNS на порту 53 всегда идёт через VPN.',
+      'Сначала действуют ваши правила по порядку, затем список VPN и профиль. DNS на порту 53 идёт через VPN. Блокировка UDP/443 имеет приоритет.',
     ruleMode: 'Интерфейс {lan}. Правила действуют при включённом VPN.',
     noLAN:
       'В режиме локального прокси правила сохраняются. Чтобы применить их к сети, запустите Bloom с -lan.',
@@ -216,7 +278,7 @@ const words = {
     listHint:
       'По одной ссылке VLESS на строку или список в Base64. Повторы и неподдерживаемые ссылки будут пропущены.',
     feedHint:
-      'Bloom загрузит подписку напрямую по HTTPS. Добавляйте только доверенные источники. Обновление вручную.',
+      'Bloom загрузит подписку напрямую по HTTPS. Добавляйте только доверенные источники. Интервал обновления задаётся в расписании.',
     listLabel: 'Список ссылок',
     subscriptionURL: 'Адрес подписки',
     subscribe: 'Загрузить',
@@ -335,6 +397,68 @@ const words = {
     error: 'Действие не выполнено. Обновите страницу и повторите попытку.',
   },
   en: {
+    regionTitle: 'Routing profile',
+    regionVPN: 'All traffic through VPN',
+    regionRU: 'Russia direct',
+    regionClean: 'Russia direct with ad blocking',
+    regionBlocked: 'VPN for blocked services only',
+    regionLists: 'VPN for my lists only',
+    regionVPNHint: 'Device traffic uses the VPN, subject to your rules.',
+    regionRUHint: 'Russian domains and IPv4 networks connect directly. Other destinations use the VPN.',
+    regionCleanHint:
+      'Listed ads and trackers are blocked. Russian domains and IPv4 networks connect directly. Other traffic uses the VPN.',
+    regionBlockedHint:
+      'Listed domains and networks, YouTube and Telegram use the VPN. Other traffic connects directly.',
+    regionListsHint:
+      'Only destinations on your list and matches for your VPN rules use the VPN. Other traffic connects directly.',
+    regionDefaultDirect:
+      'If a name is hidden or an address is missing from the list, traffic may go directly to the site, exposing your public IP.',
+    regionDirect: 'Shared addresses may match unrelated sites. Direct connections expose your public IP.',
+    regionStatus: 'Profile · {name}',
+    regionInUse:
+      '{lan} · {name}. Some traffic connects directly. DNS on port 53 stays in the VPN. IPv6 forwarding is blocked.',
+    regionSources: 'List sources · {date}',
+    regionSaved: 'Profile and rules saved.',
+    regionConfirm: 'Apply the “{name}” profile?',
+    confirm_region: 'Confirm the profile that allows direct connections.',
+    empty_vpn_list: 'Add at least one destination to the VPN list or create a VPN rule.',
+    bad_region: 'Choose a routing profile.',
+    listVPN: 'My VPN list',
+    listHelp:
+      'Enter one domain, IPv4 address or subnet per line. Up to 4,096 lines and 256 KiB. Domains include subdomains. Lines starting with # are skipped.',
+    bad_list:
+      'Check the VPN list. Use domains without https:// or IPv4 addresses with an optional network prefix.',
+    list_limit: 'The VPN list exceeds 4,096 lines or 256 KiB.',
+    reviewList: 'VPN list entries · {count}.',
+    restoreRegion: 'Restore the “{name}” profile and allow direct connections.',
+    legacyProfile: 'Previous profile',
+    legacyRegion: 'Select a profile again after import. Traffic uses the VPN by default.',
+    legacySchedule: 'Supported intervals are retained. Review the schedule and enable it separately.',
+    schedule: 'Schedule',
+    scheduleHeading: 'Subscription refresh',
+    scheduleHint:
+      'Bloom contacts providers directly over HTTPS from this device, even when the VPN is off. Providers see its public IP.',
+    scheduleEnable: 'Refresh automatically',
+    scheduleScope: 'Includes new subscriptions. Individual sources can stay on manual refresh.',
+    defaultInterval: 'Default interval',
+    eachHours: 'Every {hours} h',
+    feedAuto: 'default',
+    feedProvider: 'Provider · {hours} h',
+    manualOnly: 'Manual only',
+    scheduleHintAuto:
+      'Auto uses the provider’s interval of 1–168 hours when available, otherwise the default interval.',
+    scheduleSaved: 'Subscription schedule saved.',
+    planOn: 'Automatic refresh is on · {hours} h by default',
+    planOff: 'Automatic refresh is off',
+    autoInterval: 'Auto · {hint}',
+    nextRefresh: 'Next check · {date}',
+    retryRefresh: 'Next attempt · {date}',
+    unknownDate: 'Date unknown',
+    refreshingNow: 'Refreshing…',
+    bad_schedule: 'Check the interval and reopen the schedule. The subscriptions may have changed.',
+    confirm_schedule: 'Confirm automatic subscription refresh.',
+    refreshHeld:
+      'The previous list was kept. The provider changed or removed the selected server. Choose another server and refresh manually.',
     reconnect: 'Reconnect',
     reconnected: 'Connection restarted. Check connectivity.',
     favorite: 'Add to favorites',
@@ -383,18 +507,17 @@ const words = {
     legacyPreview: 'Preview import',
     legacySubmit: 'Import data',
     legacyDone: 'Import complete. Review the server, DNS and rules before connecting.',
-    legacyAfter: 'The VPN stays off. Subscriptions remain unchanged until you refresh them.',
+    legacyAfter: 'The VPN and automatic subscription refresh stay off.',
     legacyDNS: 'Check DNS settings. Unsupported resolvers, bypasses and hosts entries are excluded.',
     legacyNetwork: 'IPv6 forwarding is blocked. Automatic bypasses are excluded.',
     legacyDevices:
       'Device quotas, individual servers and device DNS settings are excluded. The default route uses the VPN.',
-    legacyLists:
-      'Regional profiles, built-in lists and sections are excluded. Unmatched traffic will use the VPN.',
+    legacyLists: 'Unsupported profiles, legacy lists and sections are excluded.',
     legacyDisabled: 'Disabled routing rules are excluded.',
     legacyGuard: 'While LAN protection is active, loss of the VPN blocks forwarding.',
     legacyAccess: 'Old proxy credentials, device IDs and shell access are excluded.',
     legacyEngine: 'Settings for AntiDPI, multiplexing and packet processing are excluded.',
-    legacyJobs: 'Schedules, automatic updates and automatic server selection are excluded.',
+    legacyJobs: 'Scheduled reboots, automatic Bloom updates and automatic server selection are disabled.',
     legacyNames: 'Check custom names, favorites and hidden servers. Some preferences could not be matched.',
     chooseAgain:
       'The previous selection could not be matched reliably. Select a server from the list before connecting.',
@@ -454,7 +577,7 @@ const words = {
     backupSummary:
       'Servers · {servers} / Subscriptions · {sources} / Rules · {rules} / Direct rules · {direct}.',
     replaceHelp:
-      'This replaces the current data. The VPN stays off. Enable automatic server selection again if needed.',
+      'This replaces your current data. The VPN, automatic selection and scheduled subscription refresh will stay off.',
     replaceMemory: 'Changes will only last until Bloom stops.',
     downloadBackup: 'Download backup',
     previewBackup: 'Review backup',
@@ -492,7 +615,7 @@ const words = {
     intent_failed: 'Could not save the connection state. Bloom may resume the previous state on startup.',
     rules: 'Routing',
     rulesIntro:
-      'The first match wins. Other IPv4 TCP and UDP traffic uses the VPN. Standard DNS on port 53 always uses the VPN.',
+      'Your rules apply in order, followed by the VPN list and profile. DNS on port 53 stays in the VPN. UDP/443 blocking takes priority.',
     ruleMode: 'Interface {lan}. Rules apply while the VPN is on.',
     noLAN: 'Local proxy mode saves these rules. Start Bloom with -lan to apply them to your network.',
     expand: 'Show',
@@ -547,7 +670,7 @@ const words = {
     listHint:
       'Enter one VLESS link per line or paste a Base64 list. Bloom skips duplicates and unsupported links.',
     feedHint:
-      'Bloom fetches the subscription directly over HTTPS. Only add trusted sources. Refresh manually.',
+      'Bloom fetches the subscription directly over HTTPS. Only add trusted sources. Use Schedule to choose when to refresh.',
     listLabel: 'Server links',
     subscriptionURL: 'Subscription URL',
     subscribe: 'Load subscription',
@@ -705,9 +828,12 @@ function storeSession(value) {
   } catch {}
   if (!value) {
     state = null;
-    for (const id of ['legacyDialog', 'serverDialog', 'dnsDialog']) $(id).close();
+    for (const id of ['legacyDialog', 'serverDialog', 'dnsDialog', 'scheduleDialog']) $(id).close();
     resetLegacy();
     $('dnsForm').reset();
+    $('sourceSchedules').replaceChildren();
+    fill('activeRegion', '');
+    fill('planStatus', '');
     $('serverForm').reset();
     $('backupDialog').close();
     clearBackup();
@@ -858,6 +984,58 @@ function renderImport(disabled) {
   }
 }
 
+const feedDate = (time) =>
+  time
+    ? new Date(time * 1000).toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' })
+    : t('unknownDate');
+
+function intervalChoices(select, selected, source) {
+  select.replaceChildren();
+  if (source) {
+    const hint = source.providerHours
+      ? format('feedProvider', { hours: source.providerHours })
+      : t('feedAuto');
+    select.add(new Option(format('autoInterval', { hint }), '0'));
+    select.add(new Option(t('manualOnly'), '-1'));
+  }
+  for (const hours of [1, 3, 6, 12, 24])
+    select.add(new Option(format('eachHours', { hours }), String(hours)));
+  select.value = String(selected);
+}
+$('scheduleBtn').onclick = () => {
+  if (!state || busy || offline) return;
+  $('scheduleEnabled').checked = state.schedule.enabled;
+  intervalChoices($('scheduleHours'), state.schedule.hours);
+  $('sourceSchedules').replaceChildren(
+    ...state.sources.map((s, i) => {
+      const row = elem('label', 'period');
+      const select = elem('select', '');
+      select.dataset.source = s.key;
+      intervalChoices(select, s.refreshHours, s);
+      row.append(elem('span', '', String(i + 1) + ' · ' + s.host), select);
+      return row;
+    }),
+  );
+  fill('scheduleFoot', t('scheduleHintAuto') + (state.persistent ? '' : ' ' + t('replaceMemory')));
+  $('scheduleDialog').showModal();
+  $('scheduleDialog').scrollTop = 0;
+};
+$('scheduleDialog').onclose = () => $('sourceSchedules').replaceChildren();
+$('scheduleForm').onsubmit = (e) => {
+  e.preventDefault();
+  if (busy || !state || offline) return;
+  const intervals = Object.fromEntries(
+    [...$('sourceSchedules').querySelectorAll('select')].map((el) => [el.dataset.source, Number(el.value)]),
+  );
+  const enabled = $('scheduleEnabled').checked;
+  $('scheduleDialog').close();
+  perform('schedule', {
+    schedule: { enabled, hours: Number($('scheduleHours').value) },
+    intervals,
+    confirm: enabled,
+  });
+};
+
 function renderLibrary() {
   const { servers, sources, profile, running } = state;
   $('library').hidden = !servers.length;
@@ -868,6 +1046,7 @@ function renderLibrary() {
     language,
     servers,
     sources,
+    state.schedule,
     profile?.key,
     running,
     disabled,
@@ -938,15 +1117,28 @@ function renderLibrary() {
   $('serverList').replaceChildren(...rows);
   $('noMatch').hidden = rows.length !== 0;
   $('feeds').hidden = !sources.length;
+  $('scheduleBtn').disabled = disabled;
+  fill('planStatus', state.schedule.enabled ? format('planOn', state.schedule) : t('planOff'));
   $('sourceList').replaceChildren(
     ...sources.map((s) => {
       const row = elem('div', 'entry feed');
       const details = elem('div', 'details');
-      const date = new Date(s.updated * 1000).toLocaleString(language, {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      });
+      const date = feedDate(s.updated);
       details.append(elem('b', '', s.host), elem('small', '', format('sourceInfo', { ...s, date })));
+      if (s.refreshing) details.append(elem('small', 'feedNext', t('refreshingNow')));
+      else if (s.nextRefresh) {
+        if (s.lastError)
+          details.append(
+            elem('small', 'failedFeed', t(s.lastError === 'active_changed' ? 'refreshHeld' : s.lastError)),
+          );
+        details.append(
+          elem(
+            'small',
+            'feedNext',
+            format(s.lastError ? 'retryRefresh' : 'nextRefresh', { date: feedDate(s.nextRefresh) }),
+          ),
+        );
+      } else if (state.schedule.enabled) details.append(elem('small', '', t('manualOnly')));
       if (s.hidden) {
         const show = elem('button', 'quiet showHidden', format('showHidden', { count: s.hidden }));
         show.onclick = () => perform('show-hidden', { id: s.key });
@@ -955,7 +1147,7 @@ function renderLibrary() {
       }
       const refresh = elem('button', 'choose', t('refresh'));
       refresh.prepend(icon('refresh'));
-      refresh.disabled = disabled;
+      refresh.disabled = disabled || sources.some((src) => src.refreshing);
       refresh.onclick = () => perform('refresh', { id: s.key });
       const remove = elem('button', 'trash');
       remove.append(icon('trash'));
@@ -997,11 +1189,97 @@ for (const id of optionNames)
     perform('options', { options });
   };
 
+const regionKeys = {
+  vpn: 'regionVPN',
+  russia: 'regionRU',
+  'russia-noads': 'regionClean',
+  'blocked-only': 'regionBlocked',
+  'lists-only': 'regionLists',
+};
+const regionTitle = (mode) => t(regionKeys[mode]);
+const regionCaution = (mode) =>
+  t(mode === 'lists-only' || mode === 'blocked-only' ? 'regionDefaultDirect' : 'regionDirect');
+function listEntries() {
+  return $('vpnList')
+    .value.split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter((x) => x && !x.startsWith('#'));
+}
+function listTooLarge(raw) {
+  return (
+    raw.length > 262144 ||
+    new TextEncoder().encode(raw).length > 262144 ||
+    raw.replace(/\n$/, '').split('\n').length > 4096
+  );
+}
+function listProblem(key = '') {
+  const field = $('vpnList');
+  const hint = $('vpnListError');
+  hint.hidden = !key;
+  field.setAttribute('aria-invalid', String(!!key));
+  if (!key) {
+    delete hint.dataset.i;
+    hint.textContent = '';
+    return;
+  }
+  $('listBox').open = true;
+  hint.dataset.i = key;
+  hint.textContent = t(key);
+  field.focus();
+  hint.scrollIntoView({ block: 'nearest' });
+}
+function renderRegion(disabled) {
+  if (draft === null) {
+    $('region').value = state.region;
+    const original = state.vpnList.join('\n');
+    if ($('vpnList').value !== original) $('vpnList').value = original;
+  }
+  $('region').disabled = $('vpnList').disabled = disabled;
+  const mode = $('region').value;
+  fill('regionHint', t(regionKeys[mode] + 'Hint'));
+  $('regionCaution').hidden = mode === 'vpn';
+  fill('regionCaution', mode === 'vpn' ? '' : regionCaution(mode));
+  $('regionSources').hidden = mode === 'vpn' || mode === 'lists-only';
+  fill('regionSources', format('regionSources', { date: state.regionDate }));
+  fill('vpnListCount', String(listEntries().length));
+}
+function editRegion() {
+  listProblem();
+  draft ??= state.rules.slice();
+  if ($('region').value === 'lists-only' && !listEntries().length) $('listBox').open = true;
+  renderRules(!!busy || offline);
+}
+$('region').onchange = editRegion;
+$('vpnList').oninput = editRegion;
+$('vpnList').onpaste = (event) => {
+  const text = event.clipboardData?.getData('text/plain');
+  if (!text) return;
+  const field = event.currentTarget;
+  const chunk = text.replace(/\r\n?/g, '\n');
+  const next = field.value.slice(0, field.selectionStart) + chunk + field.value.slice(field.selectionEnd);
+  if (listTooLarge(next)) {
+    event.preventDefault();
+    return listProblem('list_limit');
+  }
+  // Avoid inserting thousands of individual paragraphs in Chromium.
+  if (chunk.length > 2048 && chunk.includes('\n')) {
+    event.preventDefault();
+    field.setRangeText(chunk, field.selectionStart, field.selectionEnd, 'end');
+    editRegion();
+  }
+};
+
 let draft = null,
   editingRule = -1,
   rulesVersion = '';
 function resetRules(keepDraft = false) {
-  if (!keepDraft) draft = null;
+  listProblem();
+  if (!keepDraft) {
+    draft = null;
+    $('vpnList').value = '';
+    $('region').value = 'vpn';
+    if (!state) $('listBox').open = false;
+  }
   editingRule = -1;
   rulesVersion = '';
   $('ruleForm').reset();
@@ -1037,7 +1315,10 @@ function renderRules(disabled) {
   $('toggleRules').setAttribute('aria-expanded', String(open));
   fill('toggleRules', t(open ? 'collapse' : 'expand'));
   fill('ruleCount', String(rules.length));
+  fill('activeRegion', format('regionStatus', { name: regionTitle(state.region) }));
+  $('activeRegion').classList.toggle('splitRoute', state.region !== 'vpn');
   if (!open) return;
+  renderRegion(disabled);
   ruleInputs();
   $('rulesIntro').hidden = !state.gateway;
   fill('rulesIntro', state.gateway ? t('rulesIntro') : '');
@@ -1100,10 +1381,23 @@ $('discardRules').onclick = () => {
 };
 $('applyRules').onclick = () => {
   if (!draft) return;
-  const save = () => perform('rules', { rules: draft });
-  if (!draft.some((r) => r.action === 'direct')) return save();
-  fill('confirmTitle', t('directTitle'));
-  fill('confirmText', t('directText'));
+  if (listTooLarge($('vpnList').value)) return listProblem('list_limit');
+  const region = $('region').value,
+    vpnList = listEntries();
+  if (region === 'lists-only' && !vpnList.length && !draft.some((r) => r.action === 'vpn'))
+    return listProblem('empty_vpn_list');
+  listProblem();
+  const regional = region !== 'vpn';
+  const save = () => perform('rules', { rules: draft, region, vpnList, confirmDirect: regional });
+  if (!regional && !draft.some((r) => r.action === 'direct')) return save();
+  fill(
+    'confirmTitle',
+    regional ? format('regionConfirm', { name: regionTitle(region) }) : t('directTitle'),
+  );
+  fill(
+    'confirmText',
+    regional ? t(regionKeys[region] + 'Hint') + ' ' + regionCaution(region) : t('directText'),
+  );
   fill('proceed', t('apply'));
   $('proceed').onclick = () => {
     $('confirm').close();
@@ -1237,6 +1531,7 @@ function reviewLegacy(response) {
   for (const [label, val] of [
     ['favoritesCount', s.favorites],
     ['legacyAliases', s.renamed],
+    ['legacyProfile', s.suggestedRegion && regionTitle(s.suggestedRegion)],
     ['hiddenCount', s.hidden],
     ['legacyDNSList', s.dns && [response.dns.primary, ...(response.dns.fallbacks || [])].join(', ')],
     ['legacyDirectCount', response.directTargets?.join(', ')],
@@ -1372,9 +1667,14 @@ $('autoUpdate').onchange = () => {
 };
 
 let restoring = false,
+  restoreMode = '',
   reviewed = false;
 function clearBackup() {
   $('backupForm').reset();
+  restoreMode = '';
+  $('restoreRegionOption').hidden = true;
+  $('restoreRegion').required = false;
+  fill('restoreRegionText', '');
   fill('backupName', t('chooseBackup'));
   for (const id of ['backupError', 'backupReview']) {
     $(id).hidden = true;
@@ -1432,13 +1732,32 @@ $('backupForm').onsubmit = async (e) => {
     if (!restoring && password !== $('repeatPass').value) throw new Error('passMismatch');
     const result = await request(
       action,
-      restoring ? { password, file: await readBackup(file), confirm: reviewed } : { password },
+      restoring
+        ? {
+            password,
+            file: await readBackup(file),
+            confirm: reviewed,
+            confirmRegion: $('restoreRegion').checked ? restoreMode : '',
+          }
+        : { password },
     );
     if (action === 'restore-preview') {
       reviewed = true;
       $('passWrapper').hidden = $('fileWrapper').hidden = true;
       $('backupReview').hidden = false;
-      fill('backupHelp', format('backupSummary', result));
+      fill(
+        'backupHelp',
+        format('backupSummary', result) +
+          (result.vpnList ? ' ' + format('reviewList', { count: result.vpnList }) : ''),
+      );
+      restoreMode = result.region || '';
+      $('restoreRegionOption').hidden = !restoreMode;
+      $('restoreRegion').required = !!restoreMode;
+      if (restoreMode)
+        fill(
+          'restoreRegionText',
+          format('restoreRegion', { name: regionTitle(restoreMode) }) + ' ' + regionCaution(restoreMode),
+        );
       fill('backupReview', t('replaceHelp') + (state.persistent ? '' : ' ' + t('replaceMemory')));
       return;
     }
@@ -1560,8 +1879,16 @@ function render() {
     fill(
       'summary',
       format(
-        gate.pending ? 'cleanup_failed' : blocked ? 'blockedHint' : running ? 'lanHint' : 'lanWarning',
-        gate,
+        gate.pending
+          ? 'cleanup_failed'
+          : blocked
+            ? 'blockedHint'
+            : running
+              ? state.region === 'vpn'
+                ? 'lanHint'
+                : 'regionInUse'
+              : 'lanWarning',
+        { ...gate, name: regionTitle(state.region) },
       ),
     );
     fill('releaseGuard', t(gate.pending ? 'clean' : 'releaseGuard'));
@@ -1638,6 +1965,7 @@ async function request(action, body) {
 
 async function perform(action, body) {
   if (busy) return;
+  let listError = '';
   const seq = ++epoch;
   if (action !== 'state') {
     busy = action;
@@ -1688,8 +2016,9 @@ async function perform(action, body) {
     if (action === 'show-hidden') announce('unhidden');
     if (action === 'rules') {
       resetRules();
-      announce('rulesSaved');
+      announce(data.region === 'vpn' ? 'rulesSaved' : 'regionSaved');
     }
+    if (action === 'schedule') announce('scheduleSaved');
     if (action === 'refresh') announce('refreshed');
     if (['remove', 'unsubscribe'].includes(action)) {
       $('search').value = $('filter').value = '';
@@ -1700,6 +2029,10 @@ async function perform(action, body) {
     const key = Object.hasOwn(words.en, e.message) ? e.message : 'unavailable';
     if (key === 'login_required' || action === 'logout') storeSession('');
     if (action === 'diagnose') diagnostic = key;
+    if (action === 'rules' && ['empty_vpn_list', 'bad_list', 'list_limit'].includes(key)) {
+      listError = key;
+      return;
+    }
     if (
       [
         'select',
@@ -1709,6 +2042,7 @@ async function perform(action, body) {
         'quic',
         'disconnect',
         'rules',
+        'schedule',
         'options',
         'check-update',
         'auto-update',
@@ -1731,7 +2065,8 @@ async function perform(action, body) {
     if (seq === epoch) {
       busy = '';
       render();
-      if (isError && action !== 'state') $('notice').scrollIntoView({ block: 'nearest' });
+      if (listError) listProblem(listError);
+      else if (isError && action !== 'state') $('notice').scrollIntoView({ block: 'nearest' });
     }
   }
 }

@@ -19,12 +19,13 @@ import (
 // Read only the documented local data files that have equivalents in next.
 // Never run a legacy script, request a provider URL or read panel credentials.
 type legacySource struct {
-	ID, Kind, URL, SelectedServerKey string
-	CustomServerNames                map[string]string
-	HiddenServerKeys                 []string
-	FavoriteServerKeys               []string
-	LastUpdated                      float64
-	Servers                          []struct{ RawLink string }
+	ID, Kind, URL, SelectedServerKey           string
+	CustomServerNames                          map[string]string
+	HiddenServerKeys                           []string
+	FavoriteServerKeys                         []string
+	LastUpdated                                float64
+	UpdateIntervalHours, ProviderIntervalHours int
+	Servers                                    []struct{ RawLink string }
 }
 type legacyFiles struct {
 	Sources   []legacySource
@@ -83,6 +84,7 @@ type migrationStats struct {
 	Warnings          []string `json:"warnings"`
 	RequiresSelection bool     `json:"requiresSelection"`
 	DNS               bool     `json:"dns"`
+	SuggestedRegion   string   `json:"suggestedRegion,omitempty"`
 }
 
 func (s *migrationStats) warn(key string) {
@@ -242,8 +244,11 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 	if settings.AntiDPI.FragmentEnabled || settings.AntiDPI.MuxEnabled || settings.AntiDPI.NoiseEnabled || settings.PacketSteering || len(settings.SniffExclude)+len(settings.RPSCpus) > 0 {
 		report.warn("legacyEngine")
 	}
-	if settings.Reboot.Enabled || settings.AutoUpdate || settings.AutoFavorites || settings.SubscriptionUpdateHours > 0 && slices.ContainsFunc(data.Sources, func(src legacySource) bool { return src.Kind == "remote" }) {
+	if settings.Reboot.Enabled || settings.AutoUpdate || settings.AutoFavorites {
 		report.warn("legacyJobs")
+	}
+	if validHours(int(settings.SubscriptionUpdateHours)) && float64(int(settings.SubscriptionUpdateHours)) == settings.SubscriptionUpdateHours {
+		c.schedule.Hours = int(settings.SubscriptionUpdateHours)
 	}
 	if data.Devices.DefaultMode != "" && data.Devices.DefaultMode != "vpn" {
 		report.warn("legacyDevices")
@@ -251,7 +256,11 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 	if data.Routing.Enabled != nil && !*data.Routing.Enabled {
 		report.warn("legacyDisabled")
 	}
-	if data.Routing.ProfileID != "" || len(data.Routing.Lists)+len(data.Routing.Sections) > 0 || data.Routing.DiscordVoice {
+	if data.Routing.ProfileID != "" && validRegion(data.Routing.ProfileID) && (data.Routing.Enabled == nil || *data.Routing.Enabled) {
+		report.SuggestedRegion = data.Routing.ProfileID
+		report.warn("legacyRegion")
+	}
+	if !validRegion(data.Routing.ProfileID) || len(data.Routing.Lists)+len(data.Routing.Sections) > 0 || data.Routing.DiscordVoice {
 		report.warn("legacyLists")
 	}
 	// Carry forward the preference, never a live connection or a boot request.
@@ -290,6 +299,15 @@ func (data *legacyFiles) convert(deviceMap map[string]string, allowDirect bool) 
 				}
 			}
 			source = &subscription{sourceInfo: sourceInfo{Key: token(), Host: u.Hostname()}, url: src.URL}
+			if validHours(src.UpdateIntervalHours) {
+				source.RefreshHours = src.UpdateIntervalHours
+			}
+			if src.ProviderIntervalHours >= 1 && src.ProviderIntervalHours <= 168 {
+				source.ProviderHours = src.ProviderIntervalHours
+			}
+			if settings.SubscriptionUpdateHours > 0 || src.UpdateIntervalHours > 0 || src.ProviderIntervalHours > 0 {
+				report.warn("legacySchedule")
+			}
 			if src.LastUpdated >= 1e12 {
 				src.LastUpdated /= 1000
 			}
@@ -582,18 +600,23 @@ func migrate(dir, destination, mapping string, direct, preview, allowPartial boo
 	}
 	fmt.Printf("Preview=%t servers=%d subscriptions=%d rules=%d custom_names=%d skipped_servers=%d skipped_sources=%d skipped_direct=%d skipped_rules=%d unmapped_devices=%d DNS_IPv4=%t. No automatic connection.\n", preview, len(c.servers), len(c.sources), len(c.rules), stats.Renamed, stats.ServersSkipped, stats.SourcesSkipped, stats.DirectSkipped, stats.RulesSkipped, stats.DevicesUnmapped, c.resolver != "")
 	fmt.Printf("favorites=%d hidden=%d direct=%d select_manually=%t partial=%t\n", stats.Favorites, stats.Hidden, stats.Direct, stats.RequiresSelection, stats.partial())
+	if stats.SuggestedRegion != "" {
+		fmt.Println("Previous profile:", stats.SuggestedRegion)
+	}
 	for _, key := range stats.Warnings {
 		fmt.Println("-", map[string]string{
 			"legacyNames":    "Check custom names, hidden servers and favorites. Some preferences could not be matched.",
 			"legacyDNS":      "Check IPv4 DNS. Unsupported resolvers, DNS bypass and hosts are excluded.",
-			"legacyLists":    "Regional profiles, lists and sections are excluded. Unmatched traffic uses VPN.",
+			"legacyLists":    "Unsupported profiles, lists and sections are excluded.",
+			"legacyRegion":   "Select the regional profile again after import. Unmatched traffic uses the VPN until then.",
+			"legacySchedule": "Compatible subscription intervals were retained. Review and enable background refresh separately.",
 			"legacyNetwork":  "IPv6 forwarding is blocked. Automatic bypasses are excluded.",
 			"legacyDevices":  "Review device modes, quotas, per-device servers and DNS. Unmatched clients use VPN.",
 			"legacyDisabled": "Disabled legacy routing rules are excluded.",
 			"legacyGuard":    "While LAN protection is active, loss of the VPN blocks forwarding.",
 			"legacyAccess":   "Old proxy credentials, device IDs and shell access are excluded.",
 			"legacyEngine":   "Review AntiDPI, multiplexing and packet processing. Their settings are excluded.",
-			"legacyJobs":     "Schedules, automatic updates and automatic server selection are excluded.",
+			"legacyJobs":     "Scheduled reboots, automatic Bloom updates and automatic server selection are disabled.",
 		}[key])
 	}
 	if preview {

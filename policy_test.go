@@ -55,12 +55,12 @@ func TestRouteValidation(t *testing.T) {
 func TestRouteScope(t *testing.T) {
 	p, _ := parseLink(sample)
 	rules := []route{{"domain", "example.org", "block"}, {"device", "192.168.1.7", "direct"}, {"ip", "198.51.100.0/24", "vpn"}}
-	b, err := p.configWithRules(10808, false, rules, true)
+	b, err := p.configWithRules(10808, false, catalog{rules: rules, blockQUIC: true})
 	if err != nil || strings.Contains(string(b), "freedom") || strings.Contains(string(b), "sniffing") {
 		t.Fatal("local proxy changed by LAN rules")
 	}
 	g := router{info: gatewayStatus{DNS: "9.9.9.9"}, address: "192.168.1.1"}
-	b, err = p.configWithRules(10808, false, rules, false, g.inbounds(dnsPolicy{Primary: g.info.DNS})...)
+	b, err = p.configWithRules(10808, false, catalog{rules: rules}, g.inbounds(dnsPolicy{Primary: g.info.DNS})...)
 	var data struct {
 		Inbounds []struct {
 			Tag      string

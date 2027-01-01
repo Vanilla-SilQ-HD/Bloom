@@ -1,0 +1,25 @@
+{
+  "date": "2027-01-01",
+  "sets": {
+    "ads": {
+      "count": 918,
+      "sha256": "10eb8263bef68a541f48a41e26530869cf8123fb28a15caddd6aeb6236e9baed"
+    },
+    "ru-domains": {
+      "count": 909,
+      "sha256": "f0a715f63b61984665fe7b1cc8e4566a0412d77d664913723cac30d9a0d7280b"
+    },
+    "ru-ip": {
+      "count": 8708,
+      "sha256": "c45e11bdb2bc78e1c3a8f5eee191049a8dde3ad9809da2052447cb333c32afe2"
+    },
+    "vpn-domains": {
+      "count": 75198,
+      "sha256": "6f4b7dfd049b8c24797d3f789be766df78680f6dd8f1c642d04e090e28cc3cca"
+    },
+    "vpn-ip": {
+      "count": 25277,
+      "sha256": "4f3a2b81f4b77f8ab0a16db0be20ecdea00e795695fd271c661552d5a5f3b0be"
+    }
+  }
+}

@@ -97,7 +97,7 @@ func TestFeedBoundaries(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Header: http.Header{"Location": []string{"https://other.test/"}}, Body: io.NopCloser(strings.NewReader(tc.content)), ContentLength: -1}, nil
 		}))
-		if calls != 1 || code != tc.code || code == "" && raw != sample {
+		if calls != 1 || code != tc.code || code == "" && raw.text != sample {
 			t.Fatal("feed boundaries", calls, code)
 		}
 	}
@@ -126,11 +126,11 @@ func exerciseCatalog(t *testing.T, m *manager) func(string, string, string, stri
 
 func TestSubscription(t *testing.T) {
 	content := sample + "\n" + realLink
-	m := &manager{fetch: func(_ context.Context, raw string) (string, string) {
+	m := &manager{fetch: func(_ context.Context, raw string) (feedDocument, string) {
 		if raw != sampleURL {
 			t.Fatal("wrong feed")
 		}
-		return content, ""
+		return feedDocument{text: content}, ""
 	}}
 	run := exerciseCatalog(t, m)
 	a := run("subscribe", "", sampleURL, "")
@@ -191,7 +191,7 @@ func TestManualList(t *testing.T) {
 func TestPrivateCatalog(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "state")
-	m := &manager{fetch: func(context.Context, string) (string, string) { return realLink, "" }}
+	m := &manager{fetch: func(context.Context, string) (feedDocument, string) { return feedDocument{text: realLink}, "" }}
 	if m.openState(dir) != nil {
 		t.Fatal("open")
 	}

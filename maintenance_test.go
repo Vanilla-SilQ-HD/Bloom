@@ -110,7 +110,9 @@ func TestUpdateOptIn(t *testing.T) {
 }
 
 func TestCatalogBackup(t *testing.T) {
-	m := &manager{fetch: func(context.Context, string) (string, string) { return sample + "\n" + realLink, "" }}
+	m := &manager{fetch: func(context.Context, string) (feedDocument, string) {
+		return feedDocument{text: sample + "\n" + realLink}, ""
+	}}
 	exerciseCatalog(t, m)("subscribe", "", sampleURL, "")
 	m.book.options = preferences{Auto: true, Restore: true, Recover: true}
 	m.book.resume = true

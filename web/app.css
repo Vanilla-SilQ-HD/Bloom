@@ -552,6 +552,160 @@ textarea {
 .feed {
   grid-template-columns: minmax(0, 1fr) 132px 36px;
 }
+#feeds .split {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#feeds h3 {
+  margin: 0;
+}
+#activeRegion,
+#planStatus {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#activeRegion.splitRoute,
+#rulePanel #regionCaution,
+.details .failedFeed {
+  color: #894d12;
+}
+.details .feedNext {
+  color: #237352;
+}
+.regionBox {
+  background: #f6faf5;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  column-gap: 16px;
+  align-items: center;
+}
+.regionBox label {
+  margin: 0;
+  font-size: 15px;
+}
+#region {
+  background: white;
+  height: 44px;
+  font-size: 15px;
+}
+.regionBox p,
+#listBox,
+#regionSources {
+  grid-column: 1/-1;
+}
+#rulePanel .regionBox p {
+  margin: 10px 0 0;
+  line-height: 1.55;
+}
+#regionSources {
+  color: #1d6e57;
+  font-size: 13px;
+  width: fit-content;
+  margin-top: 8px;
+  text-underline-offset: 3px;
+}
+#listBox {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 13px;
+}
+#listBox summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#listBox summary span:first-child {
+  margin: 0 10px 0 4px;
+}
+#listBox label {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  font-weight: 400;
+  margin: 10px 0;
+}
+#vpnList {
+  background: white;
+  min-height: 120px;
+}
+#vpnList[aria-invalid='true'] {
+  border-color: #b94524;
+}
+#rulePanel #vpnListError {
+  color: #913817;
+}
+#scheduleDialog {
+  width: min(545px, 92vw);
+}
+.period {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 12px;
+  font-size: 14px;
+  padding: 12px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.period span {
+  overflow-wrap: anywhere;
+}
+.period select {
+  font-size: 14px;
+  min-width: 0;
+  height: 44px;
+  font-weight: 400;
+  padding: 0 8px;
+}
+#scheduleFoot {
+  color: var(--muted);
+  font-size: 13px;
+}
+#restoreRegionOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #754112;
+}
+#backupDialog #restoreRegion {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0;
+  flex: none;
+  accent-color: var(--pine);
+}
+@media (max-width: 700px) {
+  .regionBox,
+  .period {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .regionBox {
+    padding: 14px;
+  }
+  #rulePanel .regionBox p,
+  #regionSources {
+    margin-top: 0;
+  }
+  #listBox {
+    margin-top: 6px;
+  }
+  #region,
+  .period select {
+    font-size: 14px;
+    padding: 0 5px;
+  }
+}
 dialog {
   border: 1px solid var(--line);
   padding: 28px;

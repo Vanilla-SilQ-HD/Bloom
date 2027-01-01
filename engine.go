@@ -30,7 +30,9 @@ type manager struct {
 	updates     *updater
 	store       func(catalog) error
 	feedLock    sync.Mutex
-	fetch       func(context.Context, string) (string, string)
+	fetch       func(context.Context, string) (feedDocument, string)
+	refreshing  string
+	stopFeed    context.CancelFunc
 	child       *process
 	failure     string
 	closed      bool
@@ -50,6 +52,10 @@ type process struct {
 }
 
 type status struct {
+	Schedule       feedSchedule   `json:"schedule"`
+	Region         string         `json:"region"`
+	VPNList        []string       `json:"vpnList"`
+	RegionDate     string         `json:"regionDate"`
 	Importable     bool           `json:"importable"`
 	NeedsSelection bool           `json:"needsSelection,omitempty"`
 	BlockQUIC      bool           `json:"blockQUIC"`
@@ -112,6 +118,9 @@ func (m *manager) state() status {
 	s.Importable = m.book.importable()
 	s.Updates = m.updates.state()
 	m.book.public(&s)
+	for i := range s.Sources {
+		s.Sources[i].Refreshing = m.refreshing == s.Sources[i].Key
+	}
 	s.Monitor = m.health.monitorStatus
 	s.Monitor.Wanted = m.desired
 	s.Monitor.Interval = int64(m.interval / time.Second)
@@ -204,7 +213,7 @@ func (m *manager) start(ctx context.Context) string {
 			}
 		}
 	}
-	data, err := selected.configWithRules(m.port, m.systemCA, m.book.rules, m.book.blockQUIC, extra...)
+	data, err := selected.configWithRules(m.port, m.systemCA, m.book, extra...)
 	probe.Close()
 	if err != nil {
 		relay.close()
@@ -309,7 +318,7 @@ func validProbe(raw string) bool {
 func (m *manager) commit(ctx context.Context, next catalog) string {
 	prev := m.book
 	dnsChange := !prev.dns.equal(next.dns)
-	policyChange := !slices.Equal(prev.rules, next.rules) || prev.blockQUIC != next.blockQUIC || dnsChange
+	policyChange := !slices.Equal(prev.rules, next.rules) || prev.region != next.region || !slices.Equal(prev.vpnList, next.vpnList) || prev.blockQUIC != next.blockQUIC || dnsChange
 	switching := m.child != nil && (prev.active != next.active || policyChange && m.gate != nil)
 	m.book = next
 	var code string
@@ -449,6 +458,9 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 		code = next.update(action, cmd, items, locked, &delta)
 		if code == "" {
 			code = m.commit(ctx, next)
+			if code == "" && m.stopFeed != nil && (action == "schedule" || action == "unsubscribe" && m.refreshing == cmd.ID) {
+				m.stopFeed()
+			}
 		}
 	}
 	s := m.state()

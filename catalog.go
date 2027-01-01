@@ -31,19 +31,27 @@ func (p *profile) marker() string {
 }
 
 type sourceInfo struct {
-	Hidden  int    `json:"hidden,omitempty"`
-	Key     string `json:"key"`
-	Host    string `json:"host"`
-	Count   int    `json:"count"`
-	Updated int64  `json:"updated"`
-	Skipped int    `json:"skipped"`
+	RefreshHours  int    `json:"refreshHours"`
+	ProviderHours int    `json:"providerHours,omitempty"`
+	NextRefresh   int64  `json:"nextRefresh,omitempty"`
+	LastError     string `json:"lastError,omitempty"`
+	Refreshing    bool   `json:"refreshing,omitempty"`
+	Hidden        int    `json:"hidden,omitempty"`
+	Key           string `json:"key"`
+	Host          string `json:"host"`
+	Count         int    `json:"count"`
+	Updated       int64  `json:"updated"`
+	Skipped       int    `json:"skipped"`
 }
 type subscription struct {
 	sourceInfo
-	url    string
-	hidden []string
+	retryAfter int64
+	attempts   int
+	url        string
+	hidden     []string
 }
 type catalog struct {
+	schedule       feedSchedule
 	servers        []*profile
 	sources        []subscription
 	active         string
@@ -55,21 +63,30 @@ type catalog struct {
 	needsSelection bool
 	dns            dnsPolicy
 	blockQUIC      bool
+	region         string
+	vpnList        []string
 }
 type change struct {
 	Added   int `json:"added"`
 	Skipped int `json:"skipped"`
 }
 type command struct {
-	Favorite  *bool        `json:"favorite,omitempty"`
-	Name      *string      `json:"name,omitempty"`
-	DNS       *dnsPolicy   `json:"dns,omitempty"`
-	BlockQUIC *bool        `json:"blockQUIC,omitempty"`
-	Rules     *[]route     `json:"rules,omitempty"`
-	Options   *preferences `json:"options,omitempty"`
-	Key       string       `json:"key,omitempty"`
-	Link      string       `json:"link,omitempty"`
-	ID        string       `json:"id,omitempty"`
+	Schedule      *feedSchedule  `json:"schedule,omitempty"`
+	Intervals     map[string]int `json:"intervals,omitempty"`
+	Confirm       bool           `json:"confirm,omitempty"`
+	providerHours int
+	Region        *string      `json:"region,omitempty"`
+	VPNList       *[]string    `json:"vpnList,omitempty"`
+	ConfirmDirect bool         `json:"confirmDirect,omitempty"`
+	Favorite      *bool        `json:"favorite,omitempty"`
+	Name          *string      `json:"name,omitempty"`
+	DNS           *dnsPolicy   `json:"dns,omitempty"`
+	BlockQUIC     *bool        `json:"blockQUIC,omitempty"`
+	Rules         *[]route     `json:"rules,omitempty"`
+	Options       *preferences `json:"options,omitempty"`
+	Key           string       `json:"key,omitempty"`
+	Link          string       `json:"link,omitempty"`
+	ID            string       `json:"id,omitempty"`
 }
 
 func (c catalog) server(key string) *profile {
@@ -89,12 +106,17 @@ func (c catalog) source(key string) *subscription {
 	return nil
 }
 func (c catalog) clone() catalog {
+	c.vpnList = slices.Clone(c.vpnList)
 	c.servers = slices.Clone(c.servers)
 	c.sources = slices.Clone(c.sources)
 	c.rules = slices.Clone(c.rules)
 	return c
 }
 func (c catalog) public(s *status) {
+	s.Schedule = c.schedule.defaults()
+	s.Region = c.regionName()
+	s.VPNList = append([]string{}, c.vpnList...)
+	s.RegionDate = regions.Date
 	s.NeedsSelection = c.needsSelection
 	s.BlockQUIC = c.blockQUIC
 	s.Rules = append([]route{}, c.rules...)
@@ -110,6 +132,7 @@ func (c catalog) public(s *status) {
 		}
 	}
 	for _, src := range c.sources {
+		src.NextRefresh = src.nextTime(c.schedule)
 		s.Sources = append(s.Sources, src.sourceInfo)
 	}
 }
@@ -218,6 +241,7 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 		c.servers = append(c.servers, p)
 	}
 	src.Count = len(items)
+	src.clearRetry()
 	src.Skipped = result.Skipped
 	src.Updated = time.Now().Unix()
 	c.chooseFirst()
@@ -282,14 +306,9 @@ func (c *catalog) update(action string, cmd command, items []*profile, running b
 		}
 		c.blockQUIC = *cmd.BlockQUIC
 	case "rules":
-		if cmd.Rules == nil {
-			return "bad_rule"
-		}
-		list, code := validateRoutes(*cmd.Rules)
-		if code != "" {
-			return code
-		}
-		c.rules = list
+		return c.setPolicy(cmd)
+	case "schedule":
+		return c.setSchedule(cmd)
 	case "profile", "import":
 		if code := c.addManual(items, !running, result); code != "" {
 			return code
@@ -320,6 +339,10 @@ func (c *catalog) update(action string, cmd command, items []*profile, running b
 		if code := c.replaceSource(id, cmd.Link, items, result); code != "" {
 			return code
 		}
+		if id == "" {
+			id = c.sources[len(c.sources)-1].Key
+		}
+		c.source(id).ProviderHours = cmd.providerHours
 		if old != "" && c.active != old && running {
 			return "active_changed"
 		}
@@ -338,6 +361,9 @@ func (c *catalog) update(action string, cmd command, items []*profile, running b
 				return "not_found"
 			}
 			c.sources = slices.DeleteFunc(c.sources, func(s subscription) bool { return s.Key == cmd.ID })
+			if len(c.sources) == 0 {
+				c.schedule.Enabled = false
+			}
 			c.servers = slices.DeleteFunc(c.servers, func(p *profile) bool { return p.Source == cmd.ID })
 		} else {
 			p := c.server(cmd.ID)
@@ -373,9 +399,7 @@ func (m *manager) download(ctx context.Context, action string, cmd *command) (st
 			return "", "not_found"
 		}
 	}
-	download := m.fetch
-	if download == nil {
-		download = fetchFeed
-	}
-	return download(ctx, cmd.Link)
+	doc, code := m.fetchDocument(ctx, cmd.Link)
+	cmd.providerHours = doc.hours
+	return doc.text, code
 }

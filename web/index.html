@@ -56,6 +56,10 @@
         <path d="M3 6h18M5 6l1 14h12l1-14M9 6V3h6v3m-5 4v6m4-6v6" />
       </symbol>
       <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-2 7" /></symbol>
+      <symbol id="icon-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v6l4 2" />
+      </symbol>
       <symbol id="icon-copy" viewBox="0 0 24 24">
         <rect x="8" y="8" width="12" height="13" rx="2" />
         <path d="M15 5V3H4v12h1" />
@@ -224,7 +228,13 @@
         <div id="serverList"></div>
         <p id="noMatch" data-i="noMatch" hidden></p>
         <div id="feeds" hidden>
-          <h3 data-i="feeds"></h3>
+          <div class="split">
+            <h3 data-i="feeds"></h3>
+            <button type="button" class="outline" id="scheduleBtn">
+              <svg><use href="#icon-clock" /></svg><span data-i="schedule"></span>
+            </button>
+          </div>
+          <p id="planStatus"></p>
           <div id="sourceList"></div>
         </div>
       </section>
@@ -284,7 +294,41 @@
           </h2>
           <button class="outline" aria-controls="rulePanel" id="toggleRules"></button>
         </div>
+        <p id="activeRegion"></p>
         <div id="rulePanel" hidden>
+          <div class="regionBox">
+            <label for="region" data-i="regionTitle"></label>
+            <select id="region" aria-describedby="regionHint regionCaution">
+              <option value="vpn" data-i="regionVPN"></option>
+              <option value="russia" data-i="regionRU"></option>
+              <option value="russia-noads" data-i="regionClean"></option>
+              <option value="blocked-only" data-i="regionBlocked"></option>
+              <option value="lists-only" data-i="regionLists"></option>
+            </select>
+            <p id="regionHint"></p>
+            <p id="regionCaution" hidden></p>
+            <a
+              href="/regional-notices.txt"
+              id="regionSources"
+              target="_blank"
+              rel="noopener noreferrer"
+            ></a>
+            <details id="listBox">
+              <summary>
+                <span data-i="listVPN"></span><span id="vpnListCount" class="protocol"></span>
+              </summary>
+              <label for="vpnList" data-i="listHelp"></label>
+              <textarea
+                id="vpnList"
+                placeholder="example.org&#10;198.51.100.0/24"
+                aria-describedby="vpnListError"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              ></textarea>
+              <p id="vpnListError" role="alert" hidden></p>
+            </details>
+          </div>
           <p id="rulesIntro"></p>
           <p id="ruleMode"></p>
           <form id="ruleForm">
@@ -372,6 +416,28 @@
       </div>
     </main>
     <footer class="wrap"><span id="local"></span><span>Bloom · next</span></footer>
+    <dialog id="scheduleDialog" class="editor" aria-labelledby="scheduleHeading">
+      <form id="scheduleForm" autocomplete="off">
+        <h2 id="scheduleHeading" data-i="scheduleHeading"></h2>
+        <p data-i="scheduleHint"></p>
+        <div class="optionGrid">
+          <label
+            ><span><b data-i="scheduleEnable"></b><small data-i="scheduleScope"></small></span
+            ><input type="checkbox" role="switch" id="scheduleEnabled"
+          /></label>
+        </div>
+        <label class="period"
+          ><span data-i="defaultInterval"></span
+          ><select id="scheduleHours"></select
+        ></label>
+        <div id="sourceSchedules"></div>
+        <p id="scheduleFoot"></p>
+        <div class="row">
+          <button type="button" class="quiet" data-close="scheduleDialog" data-i="cancel"></button>
+          <button type="submit" class="outline accent" id="scheduleSave" data-i="save"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="dnsDialog" class="editor" aria-labelledby="dnsTitle">
       <form id="dnsForm" autocomplete="off">
         <h2 id="dnsTitle" data-i="editDNS"></h2>
@@ -488,6 +554,9 @@
             spellcheck="false"
         /></label>
         <p id="backupReview" hidden></p>
+        <label id="restoreRegionOption" hidden
+          ><input type="checkbox" id="restoreRegion" /><span id="restoreRegionText"></span
+        ></label>
         <p id="backupError" role="alert" hidden></p>
         <div class="row">
           <button id="backupCancel" type="button" class="quiet" data-i="cancel"></button>

@@ -100,6 +100,14 @@ async function exercise(url, key, shots) {
                 favoriteServerKeys: [legacyKey],
                 customServerNames: { [legacyKey]: 'Nord' },
               },
+              {
+                id: 'cached',
+                kind: 'remote',
+                url: 'https://feed.example.org/private-token',
+                updateIntervalHours: 3,
+                providerIntervalHours: 6,
+                servers: [{ rawLink: link.replace('28443', '28444') }],
+              },
             ],
             'selection.json': { subscriptionId: 'missing', wantOn: true },
             'routing.json': { profileId: 'russia', userDirect: ['unused.test'] },
@@ -156,11 +164,28 @@ async function exercise(url, key, shots) {
     await get('selectNotice').waitFor();
     assert(await get('powerBtn').isDisabled());
     assert(await get('migrateBtn').isHidden());
-    await p.locator('#serverList .choose').click();
+    await p.locator('#serverList .choose').first().click();
     await get('name').filter({ hasText: 'Nord' }).waitFor();
     assert(await p.locator('.favorite[aria-pressed=true]').isVisible());
     assert.equal(await p.locator('#legacyFile').inputValue(), '');
     assert(!(await p.locator('body').textContent()).includes('private-panel-value'));
+    assert(!(await p.locator('body').textContent()).includes('private-token'));
+    await click('scheduleBtn');
+    assert(!(await get('scheduleEnabled').isChecked()));
+    const interval = p.locator('#sourceSchedules select');
+    assert.equal(await interval.inputValue(), '3');
+    await click('scheduleEnabled');
+    await get('scheduleHours').selectOption('24');
+    await interval.selectOption('-1');
+    await click('scheduleSave');
+    await get('planStatus').filter({ hasText: '24 ч' }).waitFor();
+    await get('sourceList').filter({ hasText: 'Только вручную' }).waitFor();
+    await click('scheduleBtn');
+    assert.equal(await interval.inputValue(), '-1');
+    await p.locator('#scheduleForm [data-close]').click();
+    await p.locator('#sourceList .trash').click();
+    await click('proceed');
+    await get('feeds').waitFor({ state: 'hidden' });
     await click('clear');
     await click('proceed');
     await get('link').waitFor();
@@ -222,6 +247,48 @@ async function exercise(url, key, shots) {
     await click('recover');
     await p.waitForFunction(() => document.querySelector('#recover:checked:enabled'));
     await click('toggleRules');
+    assert.equal(await get('region').inputValue(), 'vpn');
+    await get('region').selectOption('lists-only');
+    await click('applyRules');
+    await get('vpnListError').filter({ hasText: 'хотя бы один адрес' }).waitFor();
+    const pasteList = (raw) =>
+      get('vpnList').evaluate((field, value) => {
+        field.select();
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', value);
+        return !field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+      }, raw);
+    const fullList = Array.from({ length: 4096 }, (_, i) => 'host' + i + '.test').join('\n') + '\n';
+    assert(await pasteList(fullList.replaceAll('\n', '\r\n')));
+    assert.equal(await get('vpnList').inputValue(), fullList);
+    assert.equal(await get('vpnListCount').textContent(), '4096');
+    for (const raw of [
+      fullList + 'extra.test',
+      ('x'.repeat(60) + '.org\n').repeat(4050),
+      'я'.repeat(131073),
+    ]) {
+      assert(await pasteList(raw));
+      await get('vpnListError').filter({ hasText: '4096' }).waitFor();
+      assert.equal(await get('vpnList').inputValue(), fullList);
+      assert(await get('confirm').isHidden());
+    }
+    await get('vpnList').evaluate((field) => {
+      field.value = 'example.org\n'.repeat(4097);
+      field.dispatchEvent(new Event('input'));
+    });
+    await click('applyRules');
+    await get('vpnListError').filter({ hasText: '4096' }).waitFor();
+    await get('vpnList').evaluate((field) => {
+      field.value = '';
+    });
+    await get('vpnList').fill('https://bad.test');
+    assert(await get('vpnListError').isHidden());
+    await click('applyRules');
+    await click('proceed');
+    await get('vpnListError').filter({ hasText: 'Проверьте адреса' }).waitFor();
+    assert.equal(await get('vpnList').getAttribute('aria-invalid'), 'true');
+    await click('discardRules');
+    assert.equal(await get('region').inputValue(), 'vpn');
     const addRule = async (kind, target, action) => {
       await get('ruleKind').selectOption(kind);
       await get('ruleTarget').fill(target);
@@ -257,6 +324,16 @@ async function exercise(url, key, shots) {
     await p.getByText('Такое условие уже есть.', { exact: false }).waitFor();
     await click('discardRules');
     assert.equal(await rows.count(), 3);
+    await get('region').selectOption('russia-noads');
+    if (await get('vpnList').isHidden()) await p.locator('#listBox summary').click();
+    await get('vpnList').fill('*.keep.ru\n192.0.2.0/24\nKEEP.ru');
+    await click('applyRules');
+    await click('dismiss');
+    assert.match(await get('activeRegion').textContent(), /Всё через VPN/);
+    await click('applyRules');
+    await click('proceed');
+    await get('activeRegion').filter({ hasText: 'без рекламы' }).waitFor();
+    assert.equal(await get('vpnList').inputValue(), 'keep.ru\n192.0.2.0/24');
     await layout('desktop-ru');
     assert.match(await get('appVersion').textContent(), /^\d+\.\d+\.\d+/);
     assert(await get('autoUpdate').isHidden());
@@ -284,6 +361,8 @@ async function exercise(url, key, shots) {
     await p.reload();
     await p.getByText('Proxy ready', { exact: true }).waitFor();
     await click('toggleRules');
+    assert.equal(await get('region').inputValue(), 'russia-noads');
+    assert.match(await get('regionHint').textContent(), /ads and trackers/);
     assert.equal(
       await rows
         .locator('.protocol')
@@ -306,6 +385,8 @@ async function exercise(url, key, shots) {
     await get('backupReview').waitFor();
     assert.match(await get('backupHelp').textContent(), /Direct rules · 1/);
     await layout('backup-en');
+    assert(await get('restoreRegion').isVisible());
+    await click('restoreRegion');
     await click('backupSubmit');
     await get('backupError').filter({ hasText: 'Disconnect the VPN' }).waitFor();
     await click('backupCancel');
@@ -313,6 +394,9 @@ async function exercise(url, key, shots) {
     await p.setViewportSize({ width: 320, height: 714 });
     await layout('mobile-ru');
     for (let i = 0; i < 3; i++) await rows.last().locator('.remove').click();
+    await get('region').selectOption('vpn');
+    if (await get('vpnList').isHidden()) await p.locator('#listBox summary').click();
+    await get('vpnList').fill('');
     await click('applyRules');
     await p.getByText('Правила сохранены.').waitFor();
     assert.equal(await rows.count(), 0);
@@ -329,8 +413,12 @@ async function exercise(url, key, shots) {
     await get('backupReview').waitFor();
     assert.match(await get('backupHelp').textContent(), /Правила — 3/);
     await layout('backup-ru');
+    assert(!(await get('restoreRegion').isChecked()));
+    await click('restoreRegion');
     await click('backupSubmit');
     await p.getByText('Настройки восстановлены.', { exact: false }).waitFor();
+    assert.equal(await get('region').inputValue(), 'russia-noads');
+    assert.equal(await get('vpnListCount').textContent(), '2');
     assert.equal(await rows.count(), 3);
     await p.waitForFunction(() => !document.querySelector('#backupPass').value);
     await click('edit');

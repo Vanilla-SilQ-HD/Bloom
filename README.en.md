@@ -4,7 +4,7 @@
 
 Bloom manages VLESS servers, subscriptions and traffic for individual apps or a dedicated network. The Go service and English and Russian dashboard build from this branch without Bloom Router archives. Traffic goes through a separate [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) process.
 
-**Preview `0.3.0-preview.2`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place.
+**Preview `0.3.0-preview.3`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place. Back up your data before upgrading from another `next` preview. Older builds may reject the new catalog fields.
 
 ![Bloom server list with a REALITY profile selected](docs/desktop-en.png)
 
@@ -37,6 +37,15 @@ Signing out ends the dashboard session. To stop the proxy, click **Disconnect**.
 - Search servers, filter by subscription and switch while connected. Switching restarts Xray and interrupts existing connections. If startup or the configured HTTPS check fails, Bloom tries to restart the previous profile. Without `-probe-url` the check only covers the local listener.
 - Failed refreshes preserve the old list. If the active server has changed or disappeared, switch or disconnect before refreshing. Providers manage entries in subscriptions. Removing a subscription removes only its own servers.
 - Star a server and choose the **Favorites** filter. Automatic selection tries favorites in the same group first. Click the pencil to rename a server. Clear the name to restore the original. You can hide an unselected subscription server if the subscription has other servers. To bring back hidden entries, click **Show hidden servers on refresh** and refresh the subscription.
+
+### Automatic subscription refresh
+
+Under **Subscriptions**, open [Schedule](docs/schedule-en.png) and enable **Refresh automatically**. The default is manual refresh. Enabling the schedule also covers new subscriptions. While Bloom is running, it contacts providers over HTTPS directly from the device, even when the VPN is off. Providers see the device's public IP.
+
+- Choose 1, 3, 6, 12 or 24 hours as the default interval. The initial setting is 12 hours.
+- For each subscription, choose **Auto**, a fixed interval or **Manual only**. **Auto** honors the provider's `Profile-Update-Interval` header for whole hours from 1 through 168. Otherwise the default interval applies.
+- Bloom checks the local schedule every 15 seconds and refreshes one overdue subscription at a time. On failure it tries again after 15 minutes, then 30 minutes and then once per hour. Restarting Bloom resets the retry delay.
+- If the provider removes the selected server or changes its connection settings, background refresh keeps the old list even when the VPN is off. Review the source and refresh manually. The dashboard shows the next check and any errors.
 
 ## Options and storage
 
@@ -123,8 +132,8 @@ Use this comparison with [0.2.6 for Keenetic and Entware](https://github.com/Van
 | Feature | What next imports | What to review |
 | --- | --- | --- |
 | Servers | VLESS TCP/raw, TLS and REALITY, custom names, favorites, hidden entries and the selected server | Unsupported transports are skipped. Select a server manually if the previous choice is ambiguous |
-| Subscriptions | Cached servers and public HTTPS URLs | Refresh manually. Schedules, device IDs, usage data and provider branding are excluded |
-| Rules | Block and VPN rules for domains and IPv4. Direct exceptions require a separate choice | Regional profiles, built-in lists and sections are unavailable. Other LAN traffic uses the VPN by default |
+| Subscriptions | Cached servers and public HTTPS URLs | Compatible intervals are retained. Enable the schedule separately. Device IDs, usage data and provider branding are excluded |
+| Rules | Block and VPN rules for domains and IPv4. Direct exceptions require a separate choice | Choose a routing profile again. Lists and sections from 0.2.x are excluded. Unmatched LAN traffic uses the VPN by default |
 | Devices | Rules for reserved IPv4 addresses using your MAC address mapping | Review quotas, individual servers, linked profiles and per-device ISP DNS |
 | Network | A primary DNS server, up to three backups, parallel queries and UDP/443 blocking | LAN mode intercepts port 53 and blocks IPv6 forwarding. Hosts entries, AntiDPI, multiplexing and automatic bypass settings are excluded |
 | Startup and access | Language and the startup connection preference. The browser language selection takes priority | Connect manually the first time. The dashboard has a new key. Legacy passwords, terminal access, scheduled reboots and automatic updates are excluded |
@@ -160,6 +169,26 @@ To return to 0.2.x, isolate clients, click **Disconnect**, run `sh install-next.
 
 ## Routing and recovery
 
+### Routing profile
+
+In router mode select a **Routing profile** and apply your changes. Each profile that allows direct connections requires confirmation. Profiles apply only to intercepted LAN traffic.
+
+| Profile | Where traffic goes unless a custom rule matches |
+| --- | --- |
+| All traffic through VPN | VPN. This is the initial setting |
+| Russia direct | Russian domains and IPv4 networks connect directly. Other traffic uses the VPN |
+| Russia direct with ad blocking | Listed advertising and tracking domains are blocked. Russia direct applies to the rest |
+| VPN for blocked services only | Listed destinations, including YouTube and Telegram, use the VPN. Other traffic connects directly |
+| VPN for my lists only | Destinations in your VPN list and VPN rules use the tunnel. Other traffic connects directly. At least one entry or VPN rule is required |
+
+**Direct connections expose your public IP to the destination.** In the last two modes, traffic can connect directly if the site name is hidden or the address is missing from the list. Unrelated sites may share an IP address. The [built-in lists and sources](docs/REGIONAL-DATA.md) are a snapshot from January 1, 2027. Bloom does not fetch them on startup. Actual site availability can vary.
+
+UDP/443 blocking takes priority, followed by your ordered rules, **My VPN list** and finally the routing profile. Intercepted DNS on port 53 stays in the VPN. Enter one domain, IPv4 address or network per line, such as `example.org`, `192.0.2.5` or `198.51.100.0/24`. Both `*.example.org` and `example.org` match the domain and its subdomains. Blank lines and lines starting with `#` are ignored. The limit is 4,096 lines and 256 KiB.
+
+Check available memory on the router. In one OpenWrt 24.10.2 x86-64 QEMU run, `MemAvailable` with **VPN for blocked services only** was about 42 MiB lower than after switching back to **All traffic through VPN**. Actual usage varies with architecture, Xray version and traffic.
+
+### Rules and connection recovery
+
 Rules apply only to the selected LAN interface. Add up to 256 conditions and arrange them in order. **The first match wins**. Choose VPN, block or direct access for each condition. Direct access exposes your network’s public IP to the destination. Applying rules in active LAN mode restarts Xray and interrupts existing connections. If startup or the configured HTTPS check fails, Bloom attempts to restore the previous rules.
 
 - A domain includes its subdomains and requires a visible name in HTTP, TLS or QUIC. Encrypted names may not match. Name detection preserves the original destination. See [Xray routing](https://xtls.github.io/en/config/routing.html).
@@ -188,9 +217,9 @@ To resume direct access, click **Disconnect** or **Remove block**. If the servic
 
 ## Backups and updates
 
-**Create backup** saves servers, favorites, aliases, hidden entries, subscription credentials, DNS, UDP/443 blocking, rules and recovery settings to a `.bloom` file. Use a separate password of at least 12 characters and at most 256 bytes. The format uses AES‑256‑GCM and PBKDF2‑HMAC‑SHA256 with 600,000 iterations and a random salt. Keep the password separately. The live `catalog.json` stays unencrypted. Backups exclude the dashboard key, Xray, service files and service configuration.
+**Create backup** saves servers, favorites, aliases, hidden entries, subscription credentials, DNS, UDP/443 blocking, routing profile, VPN list, refresh intervals, rules and recovery settings to a `.bloom` file. Use a separate password of at least 12 characters and at most 256 bytes. The format uses AES‑256‑GCM and PBKDF2‑HMAC‑SHA256 with 600,000 iterations and a random salt. Keep the password separately. The live `catalog.json` stays unencrypted. Backups exclude the dashboard key, Xray, service files and service configuration.
 
-**Restore** first shows counts of servers, subscriptions, rules and direct exceptions. Disconnect the VPN before replacing the catalog. After confirmation, review the rules, connect manually and enable automatic server selection again if needed. Without `-state`, restored data stays in memory only. Use the 0.2.x importer for legacy data.
+**Restore** first shows counts of servers, subscriptions, rules and direct exceptions. Disconnect the VPN before replacing the catalog. Profiles that allow direct connections require a separate confirmation. Restoring a backup disables automatic subscription refresh. After confirmation, review the rules, connect manually and enable automatic server selection again if needed. Without `-state`, restored data stays in memory only. Use the 0.2.x importer for legacy data.
 
 The dashboard displays your version and can check [stable Bloom releases](https://github.com/Vanilla-SilQ-HD/Bloom/releases). The router service can install updates. **Automatic updates are off by default.** Enable them in the dashboard or pass `-auto-update` during installation. The first check occurs about one minute after startup, then once a day. To check the version and install an available update manually, use the installed program.
 
@@ -226,7 +255,9 @@ npm ci --prefix tests --ignore-scripts
 npm --prefix tests test
 ```
 
-The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers subscriptions, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. DNS coverage includes sequential and parallel queries and failure of all configured resolvers. The browser test covers both languages, previewing, canceling and confirming a legacy import, favorites and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
+The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers scheduled HTTPS refresh after restart, regional profiles, ad blocking, the VPN list, TLS, REALITY Vision, TCP, UDP, DNS, IPv6, rule order, startup protection, restart, UDP port reuse after WAN changes and automatic server selection. DNS coverage includes sequential and parallel queries and failure of all configured resolvers. The browser test covers both languages, previewing, canceling and confirming a legacy import, favorites and backup restoration. To exercise Xray downloads and updates in Bubblewrap, set `BLOOM_TEST_BUNDLE` and `BLOOM_TEST_UPGRADE` as in CI. The test HTTPS server is reachable only over the lab’s loopback interface.
+
+To verify the regional snapshot separately, run `python3 tools/regions.py --check` from the source tree. This downloads the input files and verifies their checksums. Pass `--cache PATH` to reuse local input files. Bloom builds use the verified data in the repository.
 
 ```sh
 export BLOOM_TEST_APP="$PWD/dist/bloom-next-linux-x86_64"

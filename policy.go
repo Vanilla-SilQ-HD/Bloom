@@ -74,21 +74,24 @@ func validateRoutes(input []route) ([]route, string) {
 
 // Scope exceptions to intercepted LAN traffic. The DNS listener, the local
 // proxy and health probes must always use the selected VLESS server.
-func applyRoutes(config object, entries []route, blockQUIC bool) {
-	if len(entries) == 0 && !blockQUIC {
-		return
+func applyRoutes(config object, c catalog) error {
+	regional, err := c.regionalRules()
+	if err != nil {
+		return err
 	}
-	rules := make([]object, 0, len(entries))
+	if len(c.rules) == 0 && !c.blockQUIC && len(regional) == 0 {
+		return nil
+	}
+	rules := make([]object, 0, len(c.rules)+len(regional)+1)
 	direct, block, domains := false, false, false
-	if blockQUIC {
+	if c.blockQUIC {
 		block = true
 		rules = append(rules, object{"type": "field", "inboundTag": []string{"lan"}, "network": "udp", "port": "443", "outboundTag": "block"})
 	}
-	for _, r := range entries {
+	for _, r := range c.rules {
 		item := object{"type": "field", "inboundTag": []string{"lan"}, "outboundTag": r.Action}
 		switch r.Kind {
 		case "domain":
-			domains = true
 			item["domain"] = []string{"domain:" + r.Target}
 		case "ip":
 			item["ip"] = []string{r.Target}
@@ -96,8 +99,12 @@ func applyRoutes(config object, entries []route, blockQUIC bool) {
 			item["sourceIP"] = []string{r.Target}
 		}
 		rules = append(rules, item)
-		direct = direct || r.Action == "direct"
-		block = block || r.Action == "block"
+	}
+	rules = append(rules, regional...)
+	for _, r := range rules {
+		domains = domains || r["domain"] != nil
+		direct = direct || r["outboundTag"] == "direct"
+		block = block || r["outboundTag"] == "block"
 	}
 	if domains {
 		for _, in := range config["inbounds"].([]object) {
@@ -117,4 +124,5 @@ func applyRoutes(config object, entries []route, blockQUIC bool) {
 	}
 	config["outbounds"] = out
 	config["routing"] = object{"domainStrategy": "AsIs", "rules": rules}
+	return nil
 }

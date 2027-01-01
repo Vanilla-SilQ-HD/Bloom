@@ -33,7 +33,7 @@ async function run() {
       if (process.env.BLOOM_TEST_SHOTS)
         await p.screenshot({
           path: path.join(process.env.BLOOM_TEST_SHOTS, label + '.png'),
-          fullPage: true,
+          fullPage: !label.startsWith('schedule-'),
         });
     };
     p.setDefaultTimeout(10500);
@@ -44,6 +44,13 @@ async function run() {
     await p.locator('#link').fill(feed);
     await click('save');
     await wait('Добавлено — 3');
+    await click('scheduleBtn');
+    assert(!(await p.locator('#scheduleEnabled').isChecked()));
+    assert.match(await p.locator('#sourceSchedules').textContent(), /Провайдер · 6 ч/);
+    await click('scheduleEnabled');
+    await shot('schedule-ru');
+    await click('scheduleSave');
+    await wait('Следующая проверка');
     await p.locator('#filter').selectOption('manual');
     await p.locator('#noMatch').waitFor();
     await p.locator('#filter').selectOption({ index: 2 });
@@ -91,6 +98,11 @@ async function run() {
     await click('addRule');
     await click('applyRules');
     await wait('Правила сохранены.');
+    await p.locator('#region').selectOption('russia');
+    await click('applyRules');
+    await click('proceed');
+    await wait('Профиль и правила сохранены.');
+    assert.match(await p.locator('#summary').textContent(), /напрямую/);
     await click('auto');
     await p.waitForFunction(
       () =>
@@ -105,7 +117,14 @@ async function run() {
     await click('en');
     await wait('Startup protection is on');
     await shot('lan-en');
+    await click('scheduleBtn');
+    assert(await p.locator('#scheduleEnabled').isChecked());
+    await shot('schedule-en');
     await p.setViewportSize({ width: 320, height: 780 });
+    assert(await p.locator('#scheduleDialog').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await p.locator('#sourceSchedules select').selectOption('-1');
+    await click('scheduleSave');
+    await wait('Manual only');
     await shot('lan-en-small');
     await click('changeDNS');
     await shot('lan-en-dns');
