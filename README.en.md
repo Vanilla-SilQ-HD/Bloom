@@ -4,7 +4,7 @@
 
 Bloom manages VLESS servers, subscriptions and traffic for individual apps or a dedicated network. The Go service and English and Russian dashboard build from this branch without Bloom Router archives. Traffic goes through a separate [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) process.
 
-**Preview `0.3.0-preview.5`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place. Back up your data before upgrading from another `next` preview. Older builds may reject the new catalog fields.
+**Preview `0.3.0-preview.6`.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 21.02.7 and 22.03.7 (x86-64), 24.10.2 (x86-64, MIPS and MIPSEL) in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next` previews. Keep your existing installation in place. Back up your data before upgrading from another `next` preview. Older builds may reject the new catalog fields.
 
 ![Bloom server list with a REALITY profile selected](docs/desktop-en.png)
 
@@ -12,7 +12,7 @@ Bloom manages VLESS servers, subscriptions and traffic for individual apps or a 
 
 Download `bloom-next-preview` from a successful [GitHub Actions run](https://github.com/Vanilla-SilQ-HD/Bloom/actions/workflows/next.yml). Extract the archive and the enclosed `bloom-next.tar.gz`. The `dist` directory contains Linux x86-64, ARM64, ARMv7, MIPSEL, MIPS, RISC-V 64 and Windows x64 builds. On Linux, verify the files with `(cd dist && sha256sum -c SHA256SUMS)`.
 
-Run the appropriate executable without arguments to try the dashboard. For a manual start, supply an absolute path to a verified Xray build to connect. The archive excludes Xray. The router service installer can download it automatically.
+Run the appropriate executable without arguments to try the dashboard. For a manual start, supply an absolute path to a verified Xray build to connect. The package includes Xray for MIPS and MIPSEL. For other supported router architectures, the installer can download Xray automatically.
 
 ```powershell
 .\dist\bloom-next-windows-x86_64.exe -xray "C:\Tools\Xray\xray.exe"
@@ -107,7 +107,9 @@ A fallback [Linux routing rule](https://man7.org/linux/man-pages/man8/ip-rule.8.
 
 If the kernel supports [socket-owned nftables tables](https://github.com/torvalds/linux/blob/v6.6/net/netfilter/nf_tables_api.c#L1428), Bloom adds an `inet bloom_hold_<id>` table for the selected LAN. It blocks direct forwarding and keeps port 53 queries away from the router’s DNS service while Bloom restores interception. A full nftables flush skips this table. The kernel removes it on disconnect or process exit. This also works with iptables as the main firewall if the kernel supports the required nftables feature.
 
-**The DNS section shows a warning when this additional protection is unavailable.** In that case, a full firewall reset may let the router send a client’s DNS query outside the VPN. Resetting routing policy at the same time may also allow direct forwarding. Keep flow offloading disabled. Clicking **Disconnect** deliberately removes protection.
+**On kernels without this feature**, Bloom installs routing rules for TCP and UDP port 53 on the selected LAN. They block queries that lose their VPN redirection during a firewall reset. This was tested on OpenWrt with kernels 5.4 and 5.10. The rules precede the default priority `0` `lookup local` rule. Bloom verifies that both copies of the local lookup are present before moving it to the end of the same priority group. Disconnecting leaves the original local routing in place.
+
+**If neither method is available, Bloom refuses to connect in LAN mode.** For example, an older kernel may lack port selectors in `ip rule`, or custom rules may already use priority `0`. Local SOCKS5 remains available. Resetting both firewall and routing rules at once can still allow leaks. Keep flow offloading disabled. Clicking **Disconnect** deliberately removes protection.
 
 ### DNS changes and reconnection
 
@@ -128,7 +130,7 @@ Use a trusted archive. The installer checks the selected program against `dist/S
 | OpenWrt with procd | `/etc/init.d/bloom-next` | `/etc/bloom-next` | nftables |
 | Keenetic with [Entware](https://bin.entware.net/) | `/opt/etc/init.d/S99bloom-next` | `/opt/etc/bloom-next` | iptables |
 
-On Keenetic, use an executable `/opt` filesystem with Unix permissions, a working `/opt/bin/opkg` and [rc.unslung](https://github.com/Entware/rtndev/blob/master/entware-opt/files/rc.unslung) configured to run when the volume mounts. Check kernel support for TPROXY separately. Run `ip -4 addr` to find your LAN interface. Its name depends on the device. To save space, copy only `install-next.sh`, `dist/SHA256SUMS` and the selected executable in `dist/` to your router. Run commands from the extracted directory.
+On Keenetic, use an executable `/opt` filesystem with Unix permissions, a working `/opt/bin/opkg` and [rc.unslung](https://github.com/Entware/rtndev/blob/master/entware-opt/files/rc.unslung) configured to run when the volume mounts. Check kernel support for TPROXY separately. Run `ip -4 addr` to find your LAN interface. Its name depends on the device. To save space, copy `install-next.sh`, `dist/SHA256SUMS` and the selected executable in `dist/` to your router. For MIPS and MIPSEL, also copy the matching Xray ZIP from the table below to `dist/`. Run commands from the extracted directory.
 
 ```sh
 # OpenWrt
@@ -233,11 +235,18 @@ Rules apply only to the selected LAN interface. Add up to 256 conditions and arr
 
 On first installation the service installer selects the [Xray-core 26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) archive for your CPU. It checks the archive size and SHA‑256, extracts only `xray` and checks the executable SHA‑256 before placing it in the settings directory. The filenames and digests are pinned in [artifacts.go](https://github.com/Vanilla-SilQ-HD/Bloom/blob/next/artifacts.go). Allow room for the ZIP in the temporary directory and the extracted program on persistent storage.
 
-**Big-endian MIPS.** On the OpenWrt 24.10.2 Malta test guest with a MIPS 24Kc CPU, the selected Xray 26.12.31 binary exited with `Illegal instruction`. Bloom itself ran and restored the traffic block. Check `xray version` on your device before connecting. If the binary is incompatible, supply a compatible build with `-xray`.
+**MIPS without a hardware FPU.** Bloom builds Xray from [source](https://github.com/XTLS/Xray-core/tree/b1ed35bdafa1625a8764fe8df95009fc66df0841) with `GOMIPS=softfloat` for both byte orders. This fixes the `Illegal instruction` failure on our MIPS 24Kc guest. Keep the matching ZIP beside the Bloom executable in `dist/` or pass an absolute path via `-xray-zip`. The ZIP includes licenses and a source link.
+
+| Bloom executable | Xray archive |
+| --- | --- |
+| `bloom-next-linux-mips` | `Xray-linux-mips32-softfloat.zip` |
+| `bloom-next-linux-mipsel` | `Xray-linux-mips32le-softfloat.zip` |
+
+When upgrading from `preview.5`, the installer recognizes the previous managed MIPS or MIPSEL build by its digest and replaces it. It runs `xray version` on the new build before stopping the service. An external `-xray` executable stays under your control.
 
 - For offline installation, add `-xray-zip /tmp/Xray-linux-64.zip`, using the exact archive for your CPU. This example is for x86‑64.
 - To manage Xray yourself, supply `-xray /opt/sbin/xray` or your own absolute path. You remain responsible for this executable.
-- Reinstalling keeps the selected Xray. Pass `-xray auto` to use the version pinned by this installer. Reinstalling can recover a missing managed executable. If its digest has changed, investigate the change and preserve the file separately before recovery.
+- Otherwise, reinstalling keeps the selected Xray. Pass `-xray auto` to use the version pinned by this installer. Reinstalling can recover a missing managed executable. If its digest has changed, investigate the change and preserve the file separately before recovery.
 
 For LAN mode, the default protection applies to a saved active VPN connection with **Connect on startup** enabled. Separate rules block IPv4 and IPv6 forwarding from the selected LAN and DNS requests to the router on TCP and UDP port 53. They remain in place during a normal service stop or restart. SOCKS5 mode and installations with `-boot-guard=false` omit these rules.
 
@@ -266,13 +275,15 @@ Upgrading briefly interrupts connections, retains settings and Xray, and rotates
 
 ## Build and test
 
-Use Go 1.25 or newer, a POSIX shell and `sha256sum`. The dashboard is embedded. The build has no external Go module dependencies.
+To build Bloom itself, use Go 1.25 or newer, a POSIX shell and `sha256sum`. The dashboard is embedded. The build has no external Go module dependencies.
 
 ```sh
 go test ./...
 go build -trimpath -o bloom-next .
 sh build.sh
 ```
+
+Run `sh build.sh --with-mips-xray` to also build both Xray archives and add them to `dist/SHA256SUMS`. This option downloads Go 1.27.5 and Xray dependencies on first use. CI builds Bloom itself with Go 1.26.8.
 
 Additional Linux x86-64 tests use Python 3, Bubblewrap, QEMU user mode, Chrome, Node.js 24 and a separate Xray binary. Only point `BLOOM_TEST_XRAY` at an executable you trust. The browser test requires free ports 28561 and 28562.
 

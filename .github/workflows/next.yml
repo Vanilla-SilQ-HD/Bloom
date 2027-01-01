@@ -43,11 +43,21 @@ jobs:
           echo "BLOOM_TEST_XRAY=$PWD/xray" >> "$GITHUB_ENV"
       - name: Check the dashboard API, subscriptions, storage, firewall rollback and Xray
         run: |
-          test -z "$(gofmt -l ./*.go)"
+          test -z "$(gofmt -l ./*.go tools/mips-xray/*.go)"
           go vet ./...
           go test -race -v -timeout 45s ./...
       - name: Cross-compile the preview from this branch
-        run: GOPROXY=off sh build.sh
+        run: sh build.sh --with-mips-xray
+      - name: Verify the two pinned Xray archives on MIPS without a hardware FPU
+        run: |
+          BLOOM_TEST_MIPS=1 go test -count=1 -run '^TestMIPSArchives$' .
+          for cpu in mips mipsel; do
+            file=Xray-linux-mips32-softfloat.zip
+            if [ "$cpu" = mipsel ]; then file=Xray-linux-mips32le-softfloat.zip; fi
+            unzip -p "dist/$file" xray > "$RUNNER_TEMP/xray-$cpu"
+            chmod 755 "$RUNNER_TEMP/xray-$cpu"
+            "qemu-$cpu-static" -cpu 24Kc "$RUNNER_TEMP/xray-$cpu" version | grep -F 'Xray 26.12.31 '
+          done
       - name: Exercise all six Linux builds
         run: python3 -Bu tests/smoke.py --qemu-dir /usr/bin
       - name: Verify the offline installer and migration in disposable Entware and OpenWrt roots
@@ -72,12 +82,16 @@ jobs:
           for module in veth nft_tproxy nft_fib_inet nft_nat iptable_filter iptable_nat iptable_mangle ip6table_filter xt_TPROXY xt_addrtype xt_comment; do
             sudo modprobe "$module"
           done
-          # Only stage the test program and its two executables for the namespace.
           stage=$(mktemp -d /tmp/bloom-next.XXXXXXXX)
           chmod 711 "$stage"
           install -m 755 dist/bloom-next-linux-x86_64 "$stage/bloom"
           install -m 755 "$BLOOM_TEST_XRAY" "$stage/xray"
           install -m 644 tests/lan.py "$stage/lan.py"
+          # Compile a test-only guest with no socket-owned table support.
+          echo 'package main
+          func holdLAN(string,string) func(){return nil}' > "$stage/stub.go"
+          printf '{"Replace":{"%s/hold_linux.go":"%s/stub.go"}}\n' "$PWD" "$stage" > "$stage/overlay.json"
+          CGO_ENABLED=0 GOPROXY=off go build -buildvcs=false -overlay="$stage/overlay.json" -o "$stage/older" .
           ln -s /usr/sbin/iptables-legacy "$stage/iptables"
           ln -s /usr/sbin/ip6tables-legacy "$stage/ip6tables"
           cd "$stage"
@@ -85,10 +99,13 @@ jobs:
             timeout -k 4 65 sudo -n unshare -Urn env PATH="$stage:/usr/sbin:/usr/bin:/sbin:/bin" \
               BLOOM_TEST_APP="$stage/bloom" BLOOM_TEST_XRAY="$stage/xray" \
               /usr/bin/python3 -Bu lan.py "$backend"
+            timeout -k 4 32 sudo -n unshare -Urn env PATH="$stage:/usr/sbin:/usr/bin:/sbin:/bin" \
+              BLOOM_TEST_APP="$stage/older" BLOOM_TEST_XRAY="$stage/xray" BLOOM_TEST_POLICY=1 \
+              /usr/bin/python3 -Bu lan.py "$backend"
           done
       - name: Test both languages in Chrome
         run: npm --prefix tests test
-      - name: Archive the preview without Xray
+      - name: Archive the preview and verified MIPS softfloat bundles
         run: tar -czf "$RUNNER_TEMP/bloom-next.tar.gz" README.md README.en.md install-next.sh docs dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

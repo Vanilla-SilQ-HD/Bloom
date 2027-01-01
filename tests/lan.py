@@ -743,6 +743,70 @@ def exercise(backend, folder):
                 break
         direct()
         print(backend, "baseline and local services OK", flush=True)
+        if os.environ.get("BLOOM_TEST_POLICY") == "1":
+            # Use a binary built without the nftables socket owner. The guest
+            # router has working local resolvers on both families.
+            class UDP6(socketserver.ThreadingUDPServer):
+                address_family = socket.AF_INET6
+
+            router6 = "2001:db8:1::1"
+            for cls in (IPv6, UDP6):
+                serve(cls((router6, 53), Echo))
+            for proto in ("tcp", "udp"):
+                check(proto, router6, 53, "192.0.2.42")
+            original = run("ip -4 -d rule show"), run("ip -6 -d rule show")
+            with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
+                request = api(bloom)
+                request("subscribe", link=f"https://{FEED}:7443/feed/private")
+                foreign = " pref 0 fwmark 0x8888 lookup 22222"
+                run("ip -4 rule add" + foreign)
+                try:
+                    snapshot = run("ip -4 -d rule show")
+                    assert request("connect", 409)["error"] == "dns_fence_failed"
+                    assert not request("state")["running"]
+                    assert snapshot == run("ip -4 -d rule show")
+                finally:
+                    run("ip -4 rule del" + foreign)
+                assert request("connect")["gateway"]["resetGuard"]
+                assert "bloom_hold_" not in run("nft list tables")
+                tunnel()
+                os.kill(bloom.pid, signal.SIGSTOP)
+                try:
+                    if backend == "nft":
+                        run("nft flush ruleset")
+                    else:
+                        for table in clean_tables:
+                            subprocess.run(
+                                ["iptables-legacy-restore"],
+                                input=table,
+                                text=True,
+                                timeout=4,
+                                check=True,
+                            )
+                    for proto in ("tcp", "udp"):
+                        for host in (ROUTER, router6, SITE):
+                            check(proto, host, 53, "blocked")
+                    check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
+                finally:
+                    os.kill(bloom.pid, signal.SIGCONT)
+                wait_for(
+                    lambda s: s["gateway"]["repairs"] > 0 and s["gateway"]["guarded"]
+                )
+                tunnel()
+                run(
+                    "ip -4 rule del pref 0 iif lan0 ipproto udp dport 53 type blackhole protocol 197"
+                )
+                assert request("diagnose")["gateway"]["repairs"] >= 2
+                tunnel()
+                assert not request("disconnect")["gateway"]["resetGuard"]
+            assert original == (run("ip -4 -d rule show"), run("ip -6 -d rule show"))
+            direct()
+            print(
+                backend,
+                "legacy DNS, full flush, conflict, repair and local routing restored OK",
+                flush=True,
+            )
+            return
         # A separate, nonpersistent catalog keeps the three failover fixtures
         # below unchanged while exercising the same LAN firewall and DNS path.
         transient = cmd.copy()

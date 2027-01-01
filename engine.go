@@ -202,6 +202,9 @@ func (m *manager) start(ctx context.Context) string {
 			if m.gate.status().Pending {
 				return "cleanup_failed"
 			}
+			if err == errDNSFence {
+				return "dns_fence_failed"
+			}
 			return "route_failed"
 		}
 		if code := m.checkLAN(ctx); code != "" {

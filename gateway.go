@@ -42,6 +42,7 @@ type gatewayStatus struct {
 }
 
 var (
+	errDNSFence   = errors.New("cannot protect LAN DNS during a firewall reset")
 	errRoute      = errors.New("cannot install or remove LAN routing")
 	ifName        = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]{0,14}$`)
 	reservedRoute = regexp.MustCompile(`(^|\s)(` + preference + `:|` + fencePref + `:|(?:table|lookup)\s+` + routeTable + `\b|fwmark (?:0x0*424c|16972)\b)`)
@@ -56,6 +57,11 @@ type routeChange struct {
 	add, remove firewallCommand
 }
 
+type dnsFence interface {
+	check() (repaired bool, err error)
+	remove() error
+}
+
 type router struct {
 	info        gatewayStatus
 	run         func(context.Context, firewallCommand) (string, error)
@@ -63,6 +69,7 @@ type router struct {
 	ready       bool
 	address     string
 	releaseHold func()
+	legacyDNS   dnsFence
 	owner       string
 	baseline    map[string]string
 	ipv6        bool
@@ -83,7 +90,7 @@ func newGateway(lan, dns, backend string, panel, socks int) (*router, error) {
 func (g *router) status() *gatewayStatus {
 	s := g.info
 	s.Guarded = g.ready && !s.RouteError
-	s.Pending = !g.ready && len(g.undo) > 0
+	s.Pending = !g.ready && (len(g.undo) > 0 || g.legacyDNS != nil)
 	return &s
 }
 func (g *router) dnsAddress() string { return net.JoinHostPort(g.address, strconv.Itoa(dnsPort)) }
@@ -143,7 +150,7 @@ func (g *router) enable(ctx context.Context) error {
 	if g.ready {
 		return nil
 	}
-	if len(g.undo) != 0 {
+	if len(g.undo) != 0 || g.legacyDNS != nil {
 		return errRoute
 	}
 	g.address = lanAddress(g.info.LAN)
@@ -169,7 +176,14 @@ func (g *router) enable(ctx context.Context) error {
 		return err
 	}
 	g.releaseHold = holdLAN(g.info.LAN, g.owner)
-	g.info.ResetGuard = g.releaseHold != nil
+	if g.releaseHold == nil {
+		g.legacyDNS = newDNSFence(g.info.LAN, g.ipv6)
+		if _, err := g.legacyDNS.check(); err != nil {
+			_ = g.disable()
+			return errDNSFence
+		}
+	}
+	g.info.ResetGuard = true
 	g.baseline = make(map[string]string)
 	return nil
 }
@@ -233,10 +247,16 @@ func (g *router) disable() error {
 		}
 		g.undo = g.undo[:n]
 	}
+	if g.legacyDNS != nil {
+		if err := g.legacyDNS.remove(); err != nil {
+			return errRoute
+		}
+		g.legacyDNS = nil
+	}
+	g.info.ResetGuard = false
 	if g.releaseHold != nil {
 		g.releaseHold()
 		g.releaseHold = nil
-		g.info.ResetGuard = false
 	}
 	g.baseline = nil
 	g.info.RouteError = false

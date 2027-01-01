@@ -307,6 +307,12 @@ func (g *router) inspect(ctx context.Context, guard *startupGuard) error {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	repaired := false
+	// A conflict in the DNS fallback must not stop repairs to the firewall.
+	var fenceErr error
+	if g.ready && g.legacyDNS != nil {
+		repaired, fenceErr = g.legacyDNS.check()
+		g.info.ResetGuard = fenceErr == nil
+	}
 	// Both guards use the same filter tables. Reuse this pass's reads on
 	// lower-powered Entware routers. Never reuse them after a write.
 	filters := make(map[string]string, 2)
@@ -364,6 +370,9 @@ func (g *router) inspect(ctx context.Context, guard *startupGuard) error {
 		g.baseline[group] = actual
 		repaired = true
 	}
+	if fenceErr != nil {
+		return errRoute
+	}
 	if repaired {
 		// A firmware reload can replace several tables in succession.
 		// Confirm that the earliest checks still hold after the last write.
@@ -376,6 +385,12 @@ func (g *router) inspect(ctx context.Context, guard *startupGuard) error {
 		for _, group := range g.checks() {
 			rows, err := g.readGroup(ctx, group)
 			if err != nil || rows != g.baseline[group] {
+				return errRoute
+			}
+		}
+		if g.legacyDNS != nil {
+			if changed, err := g.legacyDNS.check(); err != nil || changed {
+				g.info.ResetGuard = err == nil
 				return errRoute
 			}
 		}

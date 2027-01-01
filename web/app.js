@@ -407,6 +407,8 @@ const words = {
     switch_failed: 'Переключение не удалось. Предыдущий профиль запущен снова.',
     restore_failed: 'Не удалось перезапустить прежний профиль. Проверьте состояние подключения.',
     storage_failed: 'Не удалось сохранить настройки. Проверьте доступ к каталогу и свободное место.',
+    dns_fence_failed:
+      'Подключение отменено. Не удалось защитить DNS при сбросе файрвола. Проверьте поддержку правил по порту и конфликты с приоритетом 0.',
     route_failed: 'Правила не установлены. Проверьте интерфейс, права, TPROXY и конфликты маршрутизации.',
     cleanup_failed: 'Часть правил могла остаться. Повторите очистку и проверьте маршруты на роутере.',
     cancelled: 'Операция отменена.',
@@ -826,6 +828,8 @@ const words = {
     switch_failed: 'Switch failed. The previous profile was restarted.',
     restore_failed: 'Could not restart the previous profile. Check the connection.',
     storage_failed: 'Could not save settings. Check directory permissions and available space.',
+    dns_fence_failed:
+      'Connection cancelled. Bloom could not protect DNS across a firewall reset. Check port-based routing support and priority 0 conflicts.',
     route_failed:
       'Rules were not installed. Check the interface, permissions, TPROXY and routing conflicts.',
     cleanup_failed: 'Some rules may remain. Retry cleanup and check router routes.',

@@ -27,24 +27,11 @@ func holdLAN(lan, owner string) func() {
 
 // linux/netfilter/{nfnetlink,nf_tables}.h. Netlink headers are native endian,
 // nftables numeric attributes are network endian (including on MIPS BE).
-func nftAttr(kind uint16, data ...[]byte) []byte {
-	buf := make([]byte, 4)
-	for _, field := range data {
-		buf = append(buf, field...)
-	}
-	binary.NativeEndian.PutUint16(buf, uint16(len(buf)))
-	binary.NativeEndian.PutUint16(buf[2:], kind)
-	for len(buf)%4 != 0 {
-		buf = append(buf, 0)
-	}
-	return buf
-}
-
 func nftNumber(kind uint16, n uint32) []byte {
-	return nftAttr(kind, binary.BigEndian.AppendUint32(nil, n))
+	return netlinkAttr(kind, binary.BigEndian.AppendUint32(nil, n))
 }
-func nftName(kind uint16, name string) []byte      { return nftAttr(kind, []byte(name+"\x00")) }
-func nftNest(kind uint16, fields ...[]byte) []byte { return nftAttr(kind|0x8000, fields...) }
+func nftName(kind uint16, name string) []byte      { return netlinkAttr(kind, []byte(name+"\x00")) }
+func nftNest(kind uint16, fields ...[]byte) []byte { return netlinkAttr(kind|0x8000, fields...) }
 func nftExpr(name string, fields ...[]byte) []byte {
 	// NFTA_LIST_ELEM { NFTA_EXPR_NAME, NFTA_EXPR_DATA }
 	return nftNest(1, nftName(1, name), nftNest(2, fields...))
@@ -91,7 +78,7 @@ func holdBatch(lan, owner string) ([]byte, uint32) {
 	// Read into NFT_REG_1, compare for equality, then issue NF_DROP.
 	meta := func(key uint32) []byte { return nftExpr("meta", nftNumber(1, 1), nftNumber(2, key)) }
 	eq := func(value []byte) []byte {
-		return nftExpr("cmp", nftNumber(1, 1), nftNumber(2, 0), nftNest(3, nftAttr(1, value)))
+		return nftExpr("cmp", nftNumber(1, 1), nftNumber(2, 0), nftNest(3, netlinkAttr(1, value)))
 	}
 	drop := nftExpr("immediate", nftNumber(1, 0), nftNest(2, nftNest(2, nftNumber(1, 0))))
 	onLAN := eq([]byte(lan + "\x00"))
@@ -107,31 +94,6 @@ func holdBatch(lan, owner string) ([]byte, uint32) {
 }
 
 func installHold(fd int, lan, owner string) bool {
-	peer := &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK}
 	buf, count := holdBatch(lan, owner)
-	timeout := syscall.Timeval{Sec: 1}
-	if syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &timeout) != nil ||
-		syscall.Bind(fd, peer) != nil || syscall.Sendto(fd, buf, 0, peer) != nil {
-		return false
-	}
-	// Require an ACK from the kernel for every operation in the transaction.
-	reply := make([]byte, 8192)
-	for next := uint32(1); next <= count; {
-		n, source, err := syscall.Recvfrom(fd, reply, 0)
-		from, ok := source.(*syscall.SockaddrNetlink)
-		if err != nil || !ok || from.Pid != 0 || n == 0 {
-			return false
-		}
-		messages, err := syscall.ParseNetlinkMessage(reply[:n])
-		if err != nil || len(messages) == 0 {
-			return false
-		}
-		for _, m := range messages {
-			if m.Header.Type != syscall.NLMSG_ERROR || m.Header.Seq != next || len(m.Data) < 4 || binary.NativeEndian.Uint32(m.Data) != 0 {
-				return false
-			}
-			next++
-		}
-	}
-	return true
+	return sendNetlink(fd, buf, count)
 }
