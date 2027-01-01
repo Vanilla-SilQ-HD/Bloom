@@ -1,8 +1,0 @@
-{
-  "name": "bloom-dashboard-tests",
-  "private": true,
-  "devDependencies": {
-    "playwright-core": "1.66.1",
-    "terser": "5.44.1"
-  }
-}

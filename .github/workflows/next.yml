@@ -1,0 +1,63 @@
+name: Bloom next
+
+on:
+  push:
+    branches: [next]
+  pull_request:
+    branches: [next]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-next-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Build and test the independent preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Fetch test dependencies outside the application
+        run: |
+          npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get install -y --no-install-recommends qemu-user-static
+          cd "$RUNNER_TEMP"
+          curl --retry 2 -fsSLo engine.zip https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
+          echo '0bbcb82064445b3bac014f36769a5edb0450572648663980b37348c4ecd2b6dd  engine.zip' | sha256sum --strict -c -
+          unzip -q engine.zip xray
+          chmod 755 xray
+          echo "BLOOM_TEST_XRAY=$PWD/xray" >> "$GITHUB_ENV"
+      - name: Check authentication, process lifecycle and HTTPS over VLESS with TLS
+        run: |
+          test -z "$(gofmt -l ./*.go)"
+          go vet ./...
+          go test -race -v -timeout 45s ./...
+      - name: Cross-compile the preview from this branch
+        run: GOPROXY=off sh build.sh
+      - name: Exercise all six Linux builds
+        run: python3 -Bu tests/smoke.py --qemu-dir /usr/bin
+      - name: Test both languages in Chrome
+        run: npm --prefix tests test
+      - name: Archive the preview without Xray
+        run: tar -czf "$RUNNER_TEMP/bloom-next.tar.gz" README.md README.en.md docs dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloom-next-preview
+          path: ${{ runner.temp }}/bloom-next.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

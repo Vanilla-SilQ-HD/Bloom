@@ -1,0 +1,679 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #172f29;
+  --muted: #60736e;
+  --line: #dce4df;
+  --pine: #123f34;
+  --lime: #d1f694;
+  --bg: #f4f6f2;
+  font:
+    16px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Arial,
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+[hidden],
+.symbols {
+  display: none !important;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: none;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background 0.16s,
+    opacity 0.16s;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+button:not(:disabled):hover {
+  filter: brightness(0.93);
+}
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+:focus-visible {
+  outline: 3px solid #6bb196;
+  outline-offset: 3px;
+}
+.wrap {
+  width: min(1080px, 90%);
+  margin-inline: auto;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+.bar,
+nav,
+.brand,
+.split,
+footer,
+.row {
+  display: flex;
+  align-items: center;
+}
+.bar,
+.split,
+footer {
+  justify-content: space-between;
+}
+.bar {
+  min-height: 88px;
+}
+.brand {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -1.25px;
+  gap: 11px;
+}
+.brand span {
+  font-size: 12px;
+  letter-spacing: 0.35px;
+  font-weight: 600;
+  color: #46705d;
+  background: #e1ebdf;
+  padding: 2px 9px;
+  border-radius: 6px;
+  margin-top: 3px;
+}
+nav {
+  gap: 26px;
+}
+.langs {
+  display: flex;
+  background: #e4eae4;
+  padding: 4px;
+  border-radius: 12px;
+}
+.langs button {
+  line-height: 30px;
+  font-size: 12px;
+  padding: 0 12px;
+  color: #526960;
+  border-radius: 8px;
+}
+.langs button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 5px #1a3e2c14;
+  color: var(--ink);
+}
+.quiet {
+  color: #48645a;
+  padding: 5px 0;
+}
+.quiet:not(:disabled):hover {
+  color: #00734e;
+  text-decoration: underline;
+}
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 54px;
+}
+body.inside main {
+  justify-content: flex-start;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1.23fr 1fr;
+  gap: 22px;
+}
+.card,
+.hero,
+.diagnostics {
+  border-radius: 26px;
+  min-width: 0;
+}
+.card,
+.diagnostics {
+  padding: 36px 38px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.card,
+.hero {
+  display: flex;
+  flex-direction: column;
+  min-height: 425px;
+}
+.card {
+  justify-content: center;
+}
+#profileCard {
+  justify-content: flex-start;
+}
+.diagnostics {
+  margin-top: 22px;
+  padding-block: 28px;
+}
+.hero {
+  background:
+    radial-gradient(ellipse at 87% 45%, #25574900, #123f34 58%), linear-gradient(125deg, #0f392f, #215844);
+  isolation: isolate;
+  color: #f6faf1;
+  padding: 40px;
+  position: relative;
+  overflow: hidden;
+}
+.heroInfo {
+  margin-block: auto;
+}
+.kicker,
+.caption,
+.note,
+.addr,
+h2,
+.facts {
+  display: flex;
+  align-items: center;
+}
+.kicker,
+.caption {
+  gap: 11px;
+  letter-spacing: 1.8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lime);
+  text-transform: uppercase;
+}
+.kicker i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 5px #ccf6871a;
+}
+.caption {
+  margin-top: 36px;
+  color: #c1dfd1;
+}
+.caption em {
+  height: 1px;
+  width: 26px;
+  background: #82a999;
+}
+h1 {
+  font-size: clamp(35px, 3.8vw, 52px);
+  font-weight: 550;
+  letter-spacing: -1.9px;
+  line-height: 1.1;
+  margin: 24px 0 16px;
+  max-width: 85%;
+  text-wrap: balance;
+}
+body:not(.inside) h1 {
+  max-width: 68%;
+  font-size: clamp(42px, 4.6vw, 63px);
+}
+p {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.hero p {
+  max-width: 65%;
+  color: #d1e4dc;
+  text-wrap: pretty;
+  min-height: 48px;
+}
+#art {
+  position: absolute;
+  width: 76%;
+  height: auto;
+  top: 44%;
+  right: -30%;
+  transform: translateY(-50%) rotate(-12deg);
+  opacity: 0.83;
+  z-index: -1;
+  stroke: none;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, #0000, #000 38%);
+}
+.inside #art {
+  width: 69%;
+  opacity: 0.57;
+  top: 42%;
+  right: -26%;
+}
+.running #art {
+  opacity: 1;
+}
+.running #flower {
+  animation: drift 110s linear infinite;
+}
+@keyframes drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.primary,
+.submit,
+.outline {
+  border-radius: 13px;
+  font-size: 15px;
+  padding: 0 22px;
+  min-height: 50px;
+}
+.primary {
+  margin-top: 26px;
+  background: var(--lime);
+  color: #163d30;
+  min-width: 184px;
+}
+.running .primary {
+  background: white;
+}
+.submit {
+  background: var(--pine);
+  color: white;
+  margin-top: 18px;
+  width: 100%;
+}
+.submit:hover {
+  background: #1b5846;
+}
+.facts {
+  margin-top: 34px;
+  padding-top: 22px;
+  gap: 15%;
+  border-top: 1px solid #ffffff36;
+  align-items: flex-start;
+}
+.facts small {
+  color: #bdd4ca;
+  display: block;
+  margin-bottom: 5px;
+}
+bdi,
+.addr {
+  font:
+    500 15px/1.6 ui-monospace,
+    'Cascadia Mono',
+    monospace;
+  letter-spacing: -0.3px;
+}
+.addr svg {
+  color: #d1f694;
+  width: 16px;
+}
+.labelIcon {
+  color: #28684f;
+  display: grid;
+  place-items: center;
+  background: #e8f4dc;
+  border-radius: 15px;
+  width: 53px;
+  height: 53px;
+  margin-bottom: 24px;
+}
+.labelIcon svg {
+  width: 26px;
+  height: 26px;
+}
+h2 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.65px;
+  line-height: 1.25;
+  gap: 11px;
+}
+h2 svg {
+  color: #36765d;
+  width: 23px;
+  height: 23px;
+}
+#loginCard h2 {
+  font-size: 28px;
+}
+#loginCard p,
+#import p {
+  margin: 13px 0 25px;
+}
+label,
+small,
+dt,
+footer {
+  font-size: 13px;
+  color: var(--muted);
+}
+label {
+  display: block;
+  color: #304b41;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+input {
+  width: 100%;
+  height: 52px;
+  padding: 0 15px;
+  line-height: 1;
+  background: #f8faf8;
+  border: 1px solid #cfdbd4;
+  border-radius: 12px;
+}
+#link {
+  font-family: ui-monospace, monospace;
+}
+#profileCard .split {
+  margin-bottom: 20px;
+}
+#profileCard .row {
+  gap: 18px;
+  align-items: baseline;
+}
+#profileCard .row .submit {
+  flex: 1;
+}
+.note {
+  gap: 8px;
+  font-size: 13px;
+  margin-top: auto;
+  padding-top: 22px;
+  color: #63736e;
+}
+.note svg {
+  width: 16px;
+}
+#saved {
+  margin-bottom: 12px;
+}
+h3 {
+  font-size: 25px;
+  font-weight: 550;
+  letter-spacing: -0.5px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  margin: 11px 0 15px;
+}
+dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  border-bottom: 1px solid #e8eeea;
+  padding: 11px 0;
+}
+dt {
+  flex: none;
+}
+dd {
+  font-size: 14px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+#clear {
+  margin-top: 13px;
+  color: #a14832;
+  font-size: 13px;
+}
+.outline {
+  border: 1px solid #cddbd2;
+  font-size: 14px;
+  min-height: 39px;
+  padding: 0 16px;
+  border-radius: 11px;
+}
+#readings {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.1fr;
+  margin: 26px 0 20px;
+  gap: 15px;
+}
+#readings div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 33px;
+}
+strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 550;
+}
+strong.good {
+  color: #167850;
+}
+strong.bad {
+  color: #a24528;
+}
+#why,
+#notice {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#notice {
+  padding: 14px 20px;
+  border-radius: 15px;
+  background: #e2efd9;
+  color: #23593a;
+  margin-top: 18px;
+}
+#notice.error {
+  background: #fae9df;
+  color: #913817;
+}
+footer {
+  padding: 21px 0 28px;
+  border-top: 1px solid var(--line);
+  gap: 20px;
+}
+footer span + span {
+  white-space: nowrap;
+}
+@media (max-width: 960px) {
+  .card,
+  .hero,
+  .diagnostics {
+    padding: 28px;
+  }
+  .pair {
+    grid-template-columns: 1.1fr 1fr;
+    gap: 16px;
+  }
+  .facts {
+    gap: 9%;
+  }
+  h1 {
+    font-size: 36px;
+  }
+  #readings div + div {
+    padding-left: 15px;
+  }
+}
+@media (max-width: 760px) {
+  .wrap {
+    width: min(540px, 92%);
+  }
+  .bar {
+    min-height: 72px;
+  }
+  .brand {
+    gap: 8px;
+    font-size: 23px;
+  }
+  .brand img {
+    width: 33px;
+    height: 33px;
+  }
+  .brand span {
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+  nav {
+    gap: 13px;
+  }
+  .langs button {
+    padding: 0 9px;
+  }
+  #logout span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #logout {
+    padding: 7px;
+  }
+  main {
+    padding-block: 22px 30px;
+  }
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .card,
+  .hero,
+  .diagnostics {
+    min-height: 0;
+    border-radius: 21px;
+    padding: 24px;
+  }
+  h1,
+  body:not(.inside) h1 {
+    font-size: 36px;
+    max-width: 78%;
+    margin: 16px 0 12px;
+  }
+  .hero p {
+    font-size: 14px;
+    max-width: 69%;
+    min-height: 0;
+  }
+  #art {
+    mask-image: linear-gradient(to right, #0000 6%, #000 41%);
+  }
+  .labelIcon {
+    display: none;
+  }
+  .caption {
+    margin-top: 18px;
+  }
+  #loginCard h2 {
+    font-size: 23px;
+  }
+  .primary,
+  .submit {
+    min-height: 48px;
+    margin-top: 18px;
+  }
+  .facts {
+    margin-top: 24px;
+    padding-top: 16px;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  bdi,
+  .addr {
+    font-size: 13px;
+  }
+  .addr {
+    gap: 4px;
+  }
+  h2 {
+    font-size: 20px;
+    gap: 8px;
+  }
+  .diagnostics {
+    margin-top: 16px;
+  }
+  .outline {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  #readings {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin: 20px 0 14px;
+  }
+  #readings div,
+  #readings div + div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    justify-content: space-between;
+    padding: 0;
+    border: none;
+  }
+  strong {
+    font-size: 14px;
+    text-align: right;
+  }
+  #import p,
+  #loginCard p {
+    margin: 8px 0 16px;
+  }
+  #profileCard .split {
+    margin-bottom: 6px;
+  }
+  footer {
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .card,
+  .hero,
+  .diagnostics {
+    padding: 18px;
+  }
+  .brand span,
+  .diagnostics h2 svg {
+    display: none;
+  }
+  h1 {
+    font-size: 30px;
+  }
+  .facts small {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

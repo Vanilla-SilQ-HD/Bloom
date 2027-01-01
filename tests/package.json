@@ -1,0 +1,10 @@
+{
+  "name": "bloom-next-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node dashboard.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

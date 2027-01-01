@@ -1,0 +1,11 @@
+/bin/
+/bloom-next
+/dist/
+node_modules/
+*.test
+*.exe
+*.local
+.env
+*.key
+*.pem
+.coverage
