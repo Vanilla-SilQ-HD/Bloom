@@ -23,7 +23,7 @@ func TestGatewayArguments(t *testing.T) {
 }
 
 func TestGatewayCollision(t *testing.T) {
-	for _, line := range []string{"10561:\tfrom all lookup main", "100: from all fwmark 0x424c/0xffff lookup 77", "local default dev lo table 20971", "90: from all lookup 20971"} {
+	for _, line := range []string{"10561:\tfrom all lookup main", "100: from all fwmark 0x424c/0xffff lookup 77", "local default dev lo table 213", "90: from all lookup 213"} {
 		g := router{run: func(ctx context.Context, c firewallCommand) (string, error) {
 			if c.line != "ip -4 rule show" {
 				t.Fatal("changed a foreign rule")

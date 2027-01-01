@@ -10,27 +10,34 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// All transitions are serialized. A failed connection never starts a direct outbound.
+// All transitions are serialized. Failed connections never enable a direct fallback.
 type manager struct {
-	mu       sync.Mutex
-	binary   string
-	port     int
-	checkURL string
-	systemCA bool
-	book     catalog
-	gate     gateway
-	store    func(catalog) error
-	feedLock sync.Mutex
-	fetch    func(context.Context, string) (string, string)
-	child    *process
-	failure  string
-	closed   bool
+	mu          sync.Mutex
+	binary      string
+	port        int
+	checkURL    string
+	systemCA    bool
+	book        catalog
+	gate        gateway
+	store       func(catalog) error
+	feedLock    sync.Mutex
+	fetch       func(context.Context, string) (string, string)
+	child       *process
+	failure     string
+	closed      bool
+	desired     bool
+	intentDirty bool
+	interval    time.Duration
+	health      monitor
+	wan         wanWatch
+	revision    uint64
 }
 
 type process struct {
@@ -40,6 +47,10 @@ type process struct {
 }
 
 type status struct {
+	Rules      []route        `json:"rules"`
+	Options    preferences    `json:"options"`
+	Monitor    monitorStatus  `json:"monitor"`
+	Locale     string         `json:"locale,omitempty"`
 	Profile    *endpoint      `json:"profile"`
 	Servers    []endpoint     `json:"servers"`
 	Sources    []sourceInfo   `json:"sources"`
@@ -90,6 +101,9 @@ func (m *manager) state() status {
 	m.refresh()
 	s := status{Engine: m.binary != "", Proxy: local(m.port), Running: m.child != nil, Failure: m.failure}
 	m.book.public(&s)
+	s.Monitor = m.health.monitorStatus
+	s.Monitor.Wanted = m.desired
+	s.Monitor.Interval = int64(m.interval / time.Second)
 	s.Persistent = m.store != nil
 	if m.gate != nil {
 		s.Gateway = m.gate.status()
@@ -153,7 +167,7 @@ func (m *manager) start(ctx context.Context) string {
 		// keep them until an explicit disconnect or a normal shutdown.
 		extra = m.gate.inbounds()
 	}
-	data, err := selected.config(m.port, m.systemCA, extra...)
+	data, err := selected.configWithRules(m.port, m.systemCA, m.book.rules, extra...)
 	probe.Close()
 	if err != nil {
 		return "engine_failed"
@@ -194,6 +208,10 @@ func (m *manager) start(ctx context.Context) string {
 				m.refresh()
 				if m.child == nil {
 					return "engine_failed"
+				}
+				if m.gate != nil {
+					key, _ := wanKey(m.gate.status().LAN)
+					m.wan = wanWatch{current: key}
 				}
 				return ""
 			}
@@ -248,7 +266,8 @@ func validProbe(raw string) bool {
 
 func (m *manager) commit(ctx context.Context, next catalog) string {
 	prev := m.book
-	switching := m.child != nil && prev.active != next.active
+	policyChange := !slices.Equal(prev.rules, next.rules)
+	switching := m.child != nil && (prev.active != next.active || policyChange && m.gate != nil)
 	m.book = next
 	var code string
 	if switching {
@@ -270,11 +289,24 @@ func (m *manager) commit(ctx context.Context, next catalog) string {
 				m.failure = cause
 				return "restore_failed"
 			}
+			if policyChange {
+				return "rules_failed"
+			}
 			return "switch_failed"
 		}
 		return code
 	}
-	m.failure = ""
+	m.revision++
+	m.intentDirty = false
+	if prev.active != next.active || policyChange || prev.options != next.options {
+		m.health.reset()
+	}
+	if next.active == "" {
+		m.desired = false
+	}
+	if m.child != nil || !m.desired {
+		m.failure = ""
+	}
 	return ""
 }
 
@@ -319,19 +351,33 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 	switch action {
 	case "connect":
 		code = m.start(ctx)
+		if code == "" {
+			m.desired = true
+			m.health.reset()
+			m.revision++
+			code = m.saveIntent(true)
+		}
 		m.failure = code
 	case "disconnect":
+		m.desired = false
+		m.revision++
+		m.health.reset()
+		code = m.saveIntent(false)
 		m.stop()
+		m.failure = code
 		if m.gate != nil && m.gate.disable() != nil {
 			code = "cleanup_failed"
 			m.failure = code
 		}
 	case "diagnose":
 		outcome, code = m.diagnose(ctx)
+	case "options":
+		code = m.setOptions(ctx, cmd.Options)
 	case "state":
 	default:
 		next := m.book.clone()
-		code = next.update(action, cmd, items, m.child != nil, &delta)
+		locked := m.child != nil || m.desired && (m.book.options.Recover || m.book.options.Auto)
+		code = next.update(action, cmd, items, locked, &delta)
 		if code == "" {
 			code = m.commit(ctx, next)
 		}

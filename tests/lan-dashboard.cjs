@@ -64,6 +64,19 @@ async function run() {
     await wait('Подписка обновлена.');
     await p.locator('#serverList .entry').filter({ hasText: 'Lab-REALITY' }).locator('.choose').click();
     await p.locator('#name').filter({ hasText: 'Lab-REALITY' }).waitFor();
+    await click('toggleRules');
+    await p.locator('#ruleTarget').fill('ads.example.org');
+    await p.locator('#ruleAction').selectOption('block');
+    await click('addRule');
+    await click('applyRules');
+    await wait('Правила сохранены.');
+    await click('auto');
+    await p.waitForFunction(
+      () =>
+        document.querySelector('#auto:checked:enabled') &&
+        document.querySelector('#recover:checked:disabled'),
+    );
+    await wait('HTTPS работает');
     await click('checkBtn');
     await wait('Получен ответ по HTTPS');
     assert(await p.locator('#sourceList .trash').isDisabled());
@@ -72,6 +85,12 @@ async function run() {
     await shot('lan-en');
     await p.setViewportSize({ width: 320, height: 780 });
     await shot('lan-en-small');
+    await click('auto');
+    await p.waitForFunction(() => document.querySelector('#recover:enabled:not(:checked)'));
+    await click('recover');
+    await p.waitForFunction(() => document.querySelector('#recover:checked:enabled'));
+    await click('recover');
+    await p.waitForFunction(() => document.querySelector('#recover:enabled:not(:checked)'));
     console.log('crash');
     assert.equal((await input.next()).value, 'stopped');
     await p.reload();

@@ -84,7 +84,13 @@ def exchange(proto, host, port):
                     return "blocked"
                 assert reply[:-4] == answer(DNS, DNS)[:-4]
                 return socket.inet_ntoa(reply[-4:])
-            s.sendall(b"bloom")
+            if proto.startswith("http:"):
+                name = proto.split(":", 1)[1]
+                s.sendall(
+                    f"GET / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n".encode()
+                )
+            else:
+                s.sendall(b"bloom")
             return s.recv(64).decode() or "blocked"
     except OSError:
         return "blocked"
@@ -96,8 +102,24 @@ def client():
     run(f"ip route add default via {ROUTER}")
     run("ip -6 route add default via 2001:db8:1::1")
     emit("ready")
-    for line in sys.stdin:
-        emit(exchange(*json.loads(line)))
+    # Keep one client port open across the WAN change. Each reply must echo
+    # the current token so that an old queued datagram cannot pass the test.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as channel:
+        channel.connect((SITE, 8000))
+        channel.settimeout(TIMEOUT)
+        for line in sys.stdin:
+            args = json.loads(line)
+            if args[0] != "stream":
+                emit(exchange(*args))
+                continue
+            nonce = os.urandom(16)
+            channel.sendall(b"bloom" + nonce)
+            try:
+                data = channel.recv(128)
+                assert data[:16] == nonce
+                emit(data[16:].decode())
+            except OSError:
+                emit("blocked")
 
 
 class Echo(socketserver.BaseRequestHandler):
@@ -116,9 +138,9 @@ class Echo(socketserver.BaseRequestHandler):
             return
         reply = f"{self.server.server_address[0]} {self.client_address[0]}".encode()
         if isinstance(self.request, tuple):
-            if self.request[0] == b"bloom":
-                self.request[1].sendto(reply, self.client_address)
-        elif self.request.recv(5) == b"bloom":
+            if self.request[0].startswith(b"bloom"):
+                self.request[1].sendto(self.request[0][5:] + reply, self.client_address)
+        elif self.request.recv(512).startswith((b"bloom", b"GET /")):
             self.request.sendall(reply)
 
 
@@ -204,6 +226,7 @@ def provider(cert, key):
     for host in (SITE, DNS, FEED):
         run(f"ip addr add {host}/32 dev lo")
     echo(SITE, [443, 8000, 53])
+    echo(PEER, [8000])
     echo(DNS, [53])
     serve(IPv6((V6, 8000), Echo))
     web("127.0.0.1", 21443, cert, key, target=True)
@@ -412,6 +435,8 @@ def exercise(backend, folder):
             "-firewall",
             backend,
             "-system-ca",
+            "-check-every",
+            "3s",
             "-state",
             str(folder / "data"),
             "-probe-url",
@@ -422,8 +447,52 @@ def exercise(backend, folder):
             result = ask([proto, host, port])
             assert result == want, (backend, proto, host, port, result, want)
 
+        def wait_for(predicate, seconds=6):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                snapshot = request("state")
+                if predicate(snapshot):
+                    return snapshot
+                time.sleep(0.1)
+            raise RuntimeError(
+                ("monitor timeout", snapshot.get("failure"), snapshot.get("monitor"))
+            )
+
+        def policies():
+            domain = {"kind": "domain", "target": "local.test", "action": "block"}
+            subnet = {"kind": "ip", "target": "198.51.100.0/24", "action": "direct"}
+            device = {"kind": "device", "target": CLIENT, "action": "vpn"}
+            assert request("rules", rules=[domain, subnet, device])["running"]
+            check("http:sub.local.test", SITE, 8000, "blocked")
+            check("http:other.test", SITE, 8000, f"{SITE} 10.77.0.2")
+            check("udp", SITE, 8000, f"{SITE} 10.77.0.2")
+            assert request("rules", rules=[device, domain, subnet])["running"]
+            check("http:sub.local.test", SITE, 8000, f"{SITE} {SITE}")
+            check("udp", SITE, 8000, f"{SITE} {SITE}")
+            device["action"] = "direct"
+            assert request("rules", rules=[device])["running"]
+            check("tcp", SITE, 8000, f"{SITE} 10.77.0.2")
+            check("tcp", PEER, 8000, "blocked")
+            check("udp", PEER, 8000, "blocked")
+            check("udp", ROUTER, 53, "192.0.2.53")
+            assert request("diagnose")["diagnostic"] == "https"
+            assert (
+                request("rules", 409, rules=[device, device])["error"]
+                == "duplicate_rule"
+            )
+            assert request("state")["rules"] == [device]
+            assert request("rules", rules=[])["running"]
+            tunnel()
+            print(
+                backend,
+                "domain, subnet, device, precedence and protected DNS OK",
+                flush=True,
+            )
+
         def direct():
             check("tcp", SITE, 8000, f"{SITE} {CLIENT}")
+            check("tcp", PEER, 8000, f"{PEER} {CLIENT}")
+            check("udp", PEER, 8000, f"{PEER} {CLIENT}")
             check("udp", ROUTER, 53, "192.0.2.1")
             check("udp", SITE, 53, "192.0.2.42")
             check("tcp", V6, 8000, f"{V6} 2001:db8:1::2")
@@ -462,6 +531,7 @@ def exercise(backend, folder):
                 run("ip -4 rule del pref 10561 fwmark 0x8888 lookup 22222")
             assert request("connect")["gateway"]["guarded"]
             tunnel()
+            policies()
             check("tcp", V6, 8000, "blocked")
             print(
                 backend, "TLS, HTTPS feed, LAN TCP/UDP, DNS, IPv6 guard OK", flush=True
@@ -505,10 +575,52 @@ def exercise(backend, folder):
             assert not restored["running"] and restored["profile"]["key"] == selected
             assert request("connect")["running"]
             tunnel()
+            request(
+                "options", options={"recover": True, "restore": True, "auto": False}
+            )
+            kill_proxy(bloom.pid)
+            wait_for(lambda s: s["running"] and s["monitor"]["restarts"] == 1)
+            tunnel()
+            check("stream", SITE, 8000, f"{SITE} {SITE}")
+            run("ip addr del 10.77.0.2/24 dev wan0")
+            run("ip addr add 10.77.0.4/24 dev wan0")
+            run(f"ip route replace default via {PEER}")
+            restarted = wait_for(
+                lambda s: s["running"] and s["monitor"]["wanChanges"] == 1
+            )
+            assert (
+                restarted["gateway"]["guarded"]
+                and restarted["monitor"]["restarts"] == 2
+            )
+            check("stream", SITE, 8000, f"{SITE} {SITE}")
+            tunnel()
+            print(backend, "reused UDP port after WAN change OK", flush=True)
+        # The provider's route back to the client uses the original address.
+        run("ip addr del 10.77.0.4/24 dev wan0")
+        run("ip addr add 10.77.0.2/24 dev wan0")
+        run(f"ip route replace default via {PEER}")
+        with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom)
+            wait_for(lambda s: s["running"] and s["profile"]["key"] == selected)
+            tunnel()
+            request("disconnect")
+            profiles = request("state")["servers"]
+            request("select", id=profiles[2]["key"])
+            request("options", options={"recover": True, "restore": True, "auto": True})
+            request("connect")
+            state = wait_for(lambda s: s["monitor"]["switches"] == 1, seconds=22)
+            assert state["profile"]["key"] == profiles[0]["key"]
+            assert state["gateway"]["guarded"]
+            tunnel()
+            request("disconnect")
+            print(
+                backend, "recovery, restart and automatic HTTPS failover OK", flush=True
+            )
         broken = cmd.copy()
         broken[broken.index("-xray") + 1] = "/bin/false"
         with process(broken, stdout=subprocess.PIPE, text=True) as bloom:
             request = api(bloom)
+            assert not request("state")["monitor"]["wanted"]
             assert request("connect", 409)["error"] == "engine_failed"
             assert request("state")["gateway"]["guarded"]
             check("udp", ROUTER, 53, "blocked")
@@ -520,7 +632,7 @@ def exercise(backend, folder):
             browser_test(cmd)
         direct()
         assert before == run("ip -4 rule show")
-        assert "20971" not in run("ip -4 route show table all")
+        assert "table 213" not in run("ip -4 route show table all")
         if backend == "nft":
             assert "bloom_next" not in run("nft list tables")
         else:

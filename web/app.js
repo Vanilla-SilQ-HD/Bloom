@@ -2,13 +2,72 @@
 const $ = (id) => document.getElementById(id);
 const words = {
   ru: {
+    recovery: 'Восстановление',
+    recover: 'Перезапуск Xray',
+    recoverText: 'Перезапускать Xray после сбоя или смены подключения WAN.',
+    recoverLocal: 'Перезапускать Xray, если процесс неожиданно завершился.',
+    restore: 'Подключение при запуске',
+    restoreText: 'Возобновлять VPN при старте Bloom, если вы не отключили его вручную.',
+    auto: 'Автовыбор сервера',
+    autoText: 'После двух сбоев HTTPS искать рабочий сервер в том же источнике. Включает перезапуск Xray.',
+    stats: 'Перезапуски — {restarts} · Смены сервера — {switches}',
+    wanStats: 'Смены WAN — {wanChanges}',
+    stopRetry: 'Отменить повторные попытки',
+    interval: 'Проверка {host} каждые {seconds} с',
+    retry: 'Повторный запуск',
+    restored: 'VPN запущен',
+    checking: 'Проверяем HTTPS',
+    healthy: 'HTTPS работает',
+    unreachable: 'Нет ответа по HTTPS',
+    no_alternate: 'Нет запасного сервера',
+    trying: 'Проверяем другой сервер',
+    autoSwitched: 'Сервер сменён',
+    need_probe: 'Для автовыбора задайте HTTPS-адрес через -probe-url при запуске.',
+    need_state: 'Укажите каталог настроек через -state при запуске.',
+    intent_failed:
+      'Не удалось сохранить состояние VPN. При перезапуске может примениться предыдущее состояние.',
+    rules: 'Маршрутизация',
+    rulesIntro:
+      'Срабатывает первое подходящее правило. Остальной трафик IPv4 по TCP и UDP идёт через VPN. Обычный DNS на порту 53 всегда идёт через VPN.',
+    ruleMode: 'Интерфейс {lan}. Правила действуют при включённом VPN.',
+    noLAN:
+      'В режиме локального прокси правила сохраняются. Чтобы применить их к сети, запустите Bloom с -lan.',
+    expand: 'Открыть',
+    collapse: 'Свернуть',
+    kind: 'Условие',
+    domain: 'Домен',
+    ip: 'IP назначения',
+    device: 'Устройство',
+    target: 'Значение',
+    action: 'Действие',
+    vpn: 'Через VPN',
+    block: 'Блокировать',
+    direct: 'Напрямую',
+    domainHelp:
+      'Домен и поддомены. Имя должно быть видно в HTTP, TLS или QUIC. Скрытые имена могут не совпасть.',
+    ipHelp: 'Укажите IPv4 или адрес сети с длиной префикса, например 198.51.100.0/24.',
+    deviceHelp: 'Закрепите IPv4 за устройством в DHCP и укажите этот адрес.',
+    up: 'Переместить выше',
+    down: 'Переместить ниже',
+    addRule: 'Добавить',
+    apply: 'Применить',
+    applyHint: 'Изменения вступят в силу после применения.',
+    applyLive: 'Xray перезапустится. Активные соединения прервутся.',
+    directTitle: 'Разрешить выход без VPN?',
+    directText:
+      'Для правил «Напрямую» сайты увидят внешний IP вашей сети. Трафик к ним пойдёт через провайдера.',
+    rulesSaved: 'Правила сохранены.',
+    bad_rule: 'Проверьте домен, адрес IPv4 или префикс сети.',
+    duplicate_rule: 'Такое условие уже есть. Отредактируйте существующее правило.',
+    rule_limit: 'Можно добавить до 256 правил.',
+    rules_failed: 'Не удалось применить правила. Восстановлены предыдущие настройки.',
     logout: 'Выйти',
     local: 'Локальная панель управления',
     login: 'Панель управления',
     title: 'Ваши серверы',
     intro: 'Управляйте серверами VLESS и подписками. Режим подключения задаётся при запуске Bloom.',
     signIn: 'Вход в Bloom',
-    keyHint: 'Скопируйте ключ из строки Access key в терминале, где вы запустили Bloom.',
+    keyHint: 'Введите ключ из строки Access key в терминале или из файла access.key установленной службы.',
     access: 'Ключ доступа',
     enter: 'Войти',
     profile: 'Выбранный сервер',
@@ -57,9 +116,9 @@ const words = {
     lanOn: 'Маршруты активны',
     lanOff: 'Правила отключены',
     lanHint:
-      'Внешний трафик TCP и UDP по IPv4 с {lan} идёт через VLESS. Прямая пересылка заблокирована, включая IPv6.',
+      'По умолчанию TCP и UDP по IPv4 с {lan} идут через VLESS. Действуют ваши правила маршрутизации. Пересылка IPv6 заблокирована.',
     lanWarning:
-      'При подключении внешний трафик TCP и UDP по IPv4 с {lan} пойдёт через сервер. Пересылка IPv6 будет заблокирована.',
+      'При подключении к трафику с {lan} применятся правила маршрутизации. Пересылка IPv6 будет заблокирована.',
     lanBlocked: 'Пересылка заблокирована',
     blockedHint:
       'Xray не работает. Подключитесь снова или снимите блокировку для возврата к обычным маршрутам.',
@@ -123,7 +182,7 @@ const words = {
       'Подписка больше не содержит активный сервер. Выберите другой или отключитесь перед обновлением.',
     switch_failed: 'Переключение не удалось. Предыдущий профиль запущен снова.',
     restore_failed: 'Не удалось перезапустить прежний профиль. Проверьте состояние подключения.',
-    storage_failed: 'Не удалось сохранить список. Проверьте доступ к каталогу и свободное место.',
+    storage_failed: 'Не удалось сохранить настройки. Проверьте доступ к каталогу и свободное место.',
     route_failed: 'Правила не установлены. Проверьте интерфейс, права, TPROXY и конфликты маршрутизации.',
     cleanup_failed: 'Часть правил могла остаться. Повторите очистку и проверьте маршруты на роутере.',
     cancelled: 'Операция отменена.',
@@ -144,13 +203,70 @@ const words = {
     error: 'Действие не выполнено. Обновите страницу и повторите попытку.',
   },
   en: {
+    recovery: 'Recovery',
+    recover: 'Restart Xray',
+    recoverText: 'Restart Xray after a crash or a WAN connection change.',
+    recoverLocal: 'Restart Xray if the process exits unexpectedly.',
+    restore: 'Connect on startup',
+    restoreText: 'Resume the VPN when Bloom starts unless you disconnected it manually.',
+    auto: 'Automatic server selection',
+    autoText: 'After two failed HTTPS checks, try another server from the same source. Also restarts Xray.',
+    stats: 'Restarts · {restarts}  /  Server changes · {switches}',
+    wanStats: 'WAN changes · {wanChanges}',
+    stopRetry: 'Stop retrying',
+    interval: 'Check {host} every {seconds} s',
+    retry: 'Retrying',
+    restored: 'VPN started',
+    checking: 'Checking HTTPS',
+    healthy: 'HTTPS working',
+    unreachable: 'HTTPS unreachable',
+    no_alternate: 'No backup server',
+    trying: 'Testing another server',
+    autoSwitched: 'Server changed',
+    need_probe: 'Set an HTTPS URL with -probe-url at startup to enable automatic selection.',
+    need_state: 'Set a settings directory with -state at startup.',
+    intent_failed: 'Could not save the connection state. Bloom may resume the previous state on startup.',
+    rules: 'Routing',
+    rulesIntro:
+      'The first match wins. Other IPv4 TCP and UDP traffic uses the VPN. Standard DNS on port 53 always uses the VPN.',
+    ruleMode: 'Interface {lan}. Rules apply while the VPN is on.',
+    noLAN: 'Local proxy mode saves these rules. Start Bloom with -lan to apply them to your network.',
+    expand: 'Show',
+    collapse: 'Hide',
+    kind: 'Match',
+    domain: 'Domain',
+    ip: 'Destination IP',
+    device: 'Device',
+    target: 'Value',
+    action: 'Action',
+    vpn: 'Use VPN',
+    block: 'Block',
+    direct: 'Direct',
+    domainHelp:
+      'Matches the domain and its subdomains when the name is visible in HTTP, TLS or QUIC. Hidden names may not match.',
+    ipHelp: 'Enter an IPv4 address or a network prefix such as 198.51.100.0/24.',
+    deviceHelp: 'Reserve a fixed IPv4 address for the device in DHCP and enter it here.',
+    up: 'Move up',
+    down: 'Move down',
+    addRule: 'Add',
+    apply: 'Apply',
+    applyHint: 'Apply to save your changes.',
+    applyLive: 'Xray will restart and close existing connections.',
+    directTitle: 'Allow traffic outside the VPN?',
+    directText:
+      'Direct rules send matching traffic through your ISP. Sites will see your network’s public IP address.',
+    rulesSaved: 'Rules saved.',
+    bad_rule: 'Check the domain, IPv4 address or network prefix.',
+    duplicate_rule: 'This condition already exists. Edit the existing rule.',
+    rule_limit: 'You can add up to 256 rules.',
+    rules_failed: 'Could not apply the rules. Previous settings restored.',
     logout: 'Sign out',
     local: 'Local dashboard',
     login: 'Dashboard',
     title: 'Your servers',
     intro: 'Manage VLESS servers and subscriptions. Choose how to route traffic when you start Bloom.',
     signIn: 'Sign in to Bloom',
-    keyHint: 'Copy the Access key printed in the terminal where you started Bloom.',
+    keyHint: 'Enter the access key from your terminal or the access.key file of the installed service.',
     access: 'Access key',
     enter: 'Sign in',
     profile: 'Selected server',
@@ -199,9 +315,8 @@ const words = {
     lanOn: 'Routing on',
     lanOff: 'Routing off',
     lanHint:
-      'Outbound IPv4 TCP and UDP from {lan} use VLESS. Direct forwarding is blocked, including IPv6.',
-    lanWarning:
-      'Connecting will send outbound IPv4 TCP and UDP from {lan} through the server and block IPv6 forwarding.',
+      'IPv4 TCP and UDP from {lan} use VLESS by default. Your routing rules apply. IPv6 forwarding is blocked.',
+    lanWarning: 'Connecting will apply your routing rules to traffic from {lan} and block IPv6 forwarding.',
     lanBlocked: 'Forwarding blocked',
     blockedHint: 'Xray has stopped. Reconnect or remove the block to restore normal routing.',
     releaseGuard: 'Remove block',
@@ -264,7 +379,7 @@ const words = {
       'The subscription no longer includes the active server. Switch or disconnect before refreshing.',
     switch_failed: 'Switch failed. The previous profile was restarted.',
     restore_failed: 'Could not restart the previous profile. Check the connection.',
-    storage_failed: 'Could not save the list. Check directory permissions and available space.',
+    storage_failed: 'Could not save settings. Check directory permissions and available space.',
     route_failed:
       'Rules were not installed. Check the interface, permissions, TPROXY and routing conflicts.',
     cleanup_failed: 'Some rules may remain. Retry cleanup and check router routes.',
@@ -288,10 +403,14 @@ const words = {
 };
 
 let language = navigator.language.startsWith('ru') ? 'ru' : 'en';
+let pickedLanguage = false;
 let auth = '';
 try {
   const saved = localStorage.getItem('bloom.lang');
-  if (['ru', 'en'].includes(saved)) language = saved;
+  if (['ru', 'en'].includes(saved)) {
+    language = saved;
+    pickedLanguage = true;
+  }
   auth = sessionStorage.getItem('bloom.session') || '';
 } catch {}
 let state = null,
@@ -322,6 +441,8 @@ function storeSession(value) {
   } catch {}
   if (!value) {
     state = null;
+    resetRules();
+    $('rulePanel').hidden = true;
     editing = offline = false;
     diagnostic = '';
     for (const id of [
@@ -334,6 +455,10 @@ function storeSession(value) {
       'routing',
       'sourceName',
       'sourceList',
+      'ruleList',
+      'recoveryInfo',
+      'ruleMode',
+      'healthState',
       'serverList',
       'filter',
       'confirmTitle',
@@ -539,6 +664,157 @@ function renderLibrary() {
   );
 }
 
+const optionNames = ['recover', 'restore', 'auto'];
+function renderRecovery(disabled) {
+  const { engine, options, monitor, persistent, probeHost, running } = state;
+  for (const id of optionNames) {
+    const implied = id === 'recover' && options.auto && !!probeHost;
+    $(id).checked = implied || options[id];
+    $(id).disabled =
+      disabled ||
+      implied ||
+      (!options[id] && (!engine || (id === 'restore' && !persistent) || (id === 'auto' && !probeHost)));
+  }
+  fill('recoverText', t(state.gateway ? 'recoverText' : 'recoverLocal'));
+  fill('restoreText', t(persistent ? 'restoreText' : 'need_state'));
+  fill('autoText', t(probeHost ? 'autoText' : 'need_probe'));
+  const code = offline ? 'unknown' : !running && monitor.state !== 'retry' ? 'inactive' : monitor.state;
+  fill('healthState', code ? t(code === 'switched' ? 'autoSwitched' : code) : '');
+  $('healthState').hidden = !code;
+  const info = [format('stats', monitor)];
+  if (state.gateway) info.push(format('wanStats', monitor));
+  if (options.auto && probeHost)
+    info.push(format('interval', { host: probeHost, seconds: monitor.interval }));
+  fill('recoveryInfo', info.join(' · '));
+}
+for (const id of optionNames)
+  $(id).onchange = () => {
+    const options = { ...state.options, [id]: $(id).checked };
+    perform('options', { options });
+  };
+
+let draft = null,
+  editingRule = -1,
+  rulesVersion = '';
+function resetRules(keepDraft = false) {
+  if (!keepDraft) draft = null;
+  editingRule = -1;
+  rulesVersion = '';
+  $('ruleForm').reset();
+}
+function ruleInputs() {
+  const kind = $('ruleKind').value;
+  $('ruleTarget').placeholder = { domain: 'example.org', ip: '198.51.100.0/24', device: '192.168.1.25' }[
+    kind
+  ];
+  fill('kindHelp', t(kind + 'Help'));
+  fill('addRule', t(editingRule < 0 ? 'addRule' : 'save'));
+}
+function editRules(index, op) {
+  const rules = draft ?? state.rules;
+  if (op === 'edit') {
+    const { kind, target, action } = rules[index];
+    editingRule = index;
+    $('ruleKind').value = kind;
+    $('ruleTarget').value = target;
+    $('ruleAction').value = action;
+    $('ruleTarget').focus();
+  } else {
+    draft = rules.slice();
+    const [item] = draft.splice(index, 1);
+    if (op !== 'remove') draft.splice(index + (op === 'up' ? -1 : 1), 0, item);
+    resetRules(true);
+  }
+  renderRules(false);
+}
+function renderRules(disabled) {
+  const open = !$('rulePanel').hidden;
+  const rules = draft ?? state.rules;
+  $('toggleRules').setAttribute('aria-expanded', String(open));
+  fill('toggleRules', t(open ? 'collapse' : 'expand'));
+  fill('ruleCount', String(rules.length));
+  if (!open) return;
+  ruleInputs();
+  $('rulesIntro').hidden = !state.gateway;
+  fill('rulesIntro', state.gateway ? t('rulesIntro') : '');
+  fill('ruleMode', state.gateway ? format('ruleMode', state.gateway) : t('noLAN'));
+  fill('applyHint', t(state.gateway && state.running ? 'applyLive' : 'applyHint'));
+  $('ruleActions').hidden = draft === null && editingRule < 0;
+  for (const el of $('ruleForm').elements) el.disabled = disabled;
+  $('discardRules').disabled = disabled;
+  $('applyRules').disabled = disabled || draft === null || editingRule >= 0;
+  const version = JSON.stringify([rules, language, disabled, editingRule]);
+  if (version === rulesVersion) return;
+  rulesVersion = version;
+  $('ruleList').replaceChildren(
+    ...rules.map(({ target, kind, action }, i) => {
+      const row = elem('div', 'policyRow' + (editingRule === i ? ' current' : ''));
+      const entry = elem('div', 'details');
+      entry.append(elem('b', '', target), elem('small', '', t(kind)));
+      const controls = elem('div', 'controls');
+      for (const op of ['up', 'down', 'edit', 'remove']) {
+        const button = elem('button', 'trash ' + op);
+        button.title = t(op);
+        button.setAttribute('aria-label', t(op) + ' · ' + target);
+        button.append(icon(op === 'remove' ? 'trash' : op));
+        button.disabled =
+          disabled || editingRule >= 0 || (op === 'up' && !i) || (op === 'down' && i === rules.length - 1);
+        button.onclick = () => editRules(i, op);
+        controls.append(button);
+      }
+      row.append(
+        elem('span', 'rank', String(i + 1)),
+        entry,
+        elem('span', 'protocol ' + action, t(action)),
+        controls,
+      );
+      return row;
+    }),
+  );
+}
+$('toggleRules').onclick = () => {
+  $('rulePanel').hidden = !$('rulePanel').hidden;
+  renderRules(!!busy || offline);
+};
+$('ruleKind').onchange = ruleInputs;
+$('ruleForm').onsubmit = (e) => {
+  e.preventDefault();
+  const rule = {
+    kind: $('ruleKind').value,
+    target: $('ruleTarget').value.trim(),
+    action: $('ruleAction').value,
+  };
+  draft = (draft ?? state.rules).slice();
+  draft[editingRule < 0 ? draft.length : editingRule] = rule;
+  resetRules(true);
+  renderRules(false);
+};
+$('discardRules').onclick = () => {
+  resetRules(editingRule >= 0);
+  announce('');
+  render();
+};
+$('applyRules').onclick = () => {
+  if (!draft) return;
+  const save = () => perform('rules', { rules: draft });
+  if (!draft.some((r) => r.action === 'direct')) return save();
+  fill('confirmTitle', t('directTitle'));
+  fill('confirmText', t('directText'));
+  fill('proceed', t('apply'));
+  $('proceed').onclick = () => {
+    $('confirm').close();
+    save();
+  };
+  $('confirm').showModal();
+};
+
+function retrying() {
+  return (
+    !state.running &&
+    state.monitor.wanted &&
+    (state.options.recover || (state.options.auto && state.probeHost))
+  );
+}
 function render() {
   document.documentElement.lang = language;
   for (const lang of ['en', 'ru']) $(lang).setAttribute('aria-pressed', String(lang === language));
@@ -546,7 +822,8 @@ function render() {
   const inside = !!state;
   document.body.classList.toggle('inside', inside);
   document.body.classList.toggle('running', !!state?.running && !offline);
-  for (const id of ['facts', 'logout', 'profileCard', 'diagnostics', 'powerBtn']) $(id).hidden = !inside;
+  for (const id of ['facts', 'logout', 'profileCard', 'diagnostics', 'powerBtn', 'recovery', 'policy'])
+    $(id).hidden = !inside;
   $('loginCard').hidden = $('welcome').hidden = inside;
   $('login').querySelector('button').disabled = !!busy;
   $('logout').disabled = !!busy;
@@ -569,6 +846,8 @@ function render() {
   const disabled = !!busy || offline;
   renderImport(disabled);
   renderLibrary();
+  renderRecovery(disabled);
+  renderRules(disabled);
   fill('status', t(offline ? 'unknown' : running ? 'on' : profile ? 'off' : 'add'));
   fill(
     'summary',
@@ -603,9 +882,16 @@ function render() {
     $('releaseGuard').disabled = disabled;
   }
   $('powerBtn').querySelector('span').textContent = t(
-    ['connect', 'disconnect'].includes(busy) ? 'loading' : running ? 'stop' : 'start',
+    ['connect', 'disconnect'].includes(busy)
+      ? 'loading'
+      : running
+        ? 'stop'
+        : retrying()
+          ? 'stopRetry'
+          : 'start',
   );
-  $('powerBtn').disabled = disabled || !engine || !profile || !!gate?.pending || (editing && !running);
+  $('powerBtn').disabled =
+    disabled || !engine || !profile || !!gate?.pending || (editing && !running && !retrying());
   $('checkBtn').disabled = disabled || !running;
   if (busy === 'diagnose') fill('checkBtn', t('loading'));
   fill('address', proxy);
@@ -677,7 +963,13 @@ async function perform(action, body) {
       storeSession('');
       return;
     }
-    if (!data.running || ['select', 'connect'].includes(action) || state?.uptime > data.uptime)
+    if (!state && !pickedLanguage && ['ru', 'en'].includes(data.locale)) language = data.locale;
+    if (
+      !data.running ||
+      ['select', 'connect', 'rules'].includes(action) ||
+      state?.profile?.key !== data.profile?.key ||
+      state?.uptime > data.uptime
+    )
       diagnostic = '';
     if (data.failure && data.failure !== state?.failure && action === 'state') announce('');
     state = data;
@@ -693,6 +985,10 @@ async function perform(action, body) {
       announce(['import', 'subscribe'].includes(action) ? 'imported' : 'saved');
     }
     if (action === 'select') announce('switched');
+    if (action === 'rules') {
+      resetRules();
+      announce('rulesSaved');
+    }
     if (action === 'refresh') announce('refreshed');
     if (['remove', 'unsubscribe'].includes(action)) {
       $('search').value = $('filter').value = '';
@@ -703,7 +999,7 @@ async function perform(action, body) {
     const key = Object.hasOwn(words.en, e.message) ? e.message : 'unavailable';
     if (key === 'login_required' || action === 'logout') storeSession('');
     if (action === 'diagnose') diagnostic = key;
-    if (['select', 'connect', 'disconnect'].includes(action) && auth) {
+    if (['select', 'connect', 'disconnect', 'rules', 'options'].includes(action) && auth) {
       diagnostic = '';
       try {
         state = await request('state');
@@ -727,6 +1023,7 @@ async function perform(action, body) {
 for (const id of ['ru', 'en'])
   $(id).onclick = () => {
     language = id;
+    pickedLanguage = true;
     try {
       localStorage.setItem('bloom.lang', id);
     } catch {}
@@ -768,7 +1065,10 @@ $('cancel').onclick = () => {
 };
 $('clear').onclick = () => confirmAction('remove', state.profile);
 $('releaseGuard').onclick = () => confirmAction('disconnect');
-$('powerBtn').onclick = () => perform(state.running ? 'disconnect' : 'connect');
+$('powerBtn').onclick = () => {
+  if (retrying() && state.gateway?.guarded) return confirmAction('disconnect');
+  perform(state.running || retrying() ? 'disconnect' : 'connect');
+};
 $('checkBtn').onclick = () => perform('diagnose');
 $('copy').onclick = async () => {
   try {

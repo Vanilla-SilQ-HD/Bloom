@@ -925,6 +925,212 @@ footer span + span {
     font-size: 11px;
   }
 }
+#policy .split,
+#recovery .split {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.optionGrid {
+  margin: 20px 0 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.optionGrid label {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  margin: 0;
+  padding: 17px;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.optionGrid label:has(input:checked) {
+  background: #f1f8ed;
+  border-color: #cddfc5;
+}
+.optionGrid label:has(input:disabled) {
+  cursor: default;
+}
+.optionGrid small,
+#kindHelp {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  font-weight: 400;
+  margin-top: 6px;
+}
+.optionGrid input {
+  cursor: pointer;
+  appearance: none;
+  width: 39px;
+  height: 23px;
+  background: #d8e0db;
+  padding: 3px;
+  flex: none;
+  margin: 0;
+  border: 0;
+}
+.optionGrid input::before {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  background: white;
+  height: 17px;
+  width: 17px;
+  box-shadow: 0 1px 3px #15382830;
+}
+.optionGrid input:checked {
+  background: #22724f;
+}
+.optionGrid input:checked::before {
+  transform: translateX(16px);
+}
+.optionGrid input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#recoveryInfo,
+#rulePanel p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#rulePanel {
+  margin-top: 18px;
+}
+#ruleMode {
+  margin-top: 4px;
+  color: var(--muted);
+}
+#ruleForm {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 18px;
+}
+#ruleForm label {
+  margin: 0;
+  font-size: 14px;
+  min-width: 0;
+}
+#ruleForm :is(select, input) {
+  margin-top: 6px;
+  font-weight: 400;
+  min-width: 0;
+}
+#ruleForm :is(select, input),
+#policy .submit {
+  height: 44px;
+  min-height: 44px;
+}
+#policy .submit {
+  margin: 0;
+  width: auto;
+  padding-inline: 22px;
+}
+#ruleList {
+  margin-top: 16px;
+  max-height: 405px;
+  overflow: auto;
+}
+.policyRow {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) 120px auto;
+  gap: 12px;
+  border-top: 1px solid #ecf1ec;
+  align-items: center;
+  padding: 10px 0;
+}
+.policyRow .rank {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+.controls,
+.ruleActions {
+  display: flex;
+  align-items: center;
+}
+.controls svg {
+  width: 17px;
+}
+.controls .trash:not(.remove):enabled:hover {
+  background: #edf5ee;
+  color: var(--pine);
+}
+.policyRow .direct {
+  background: #fff0d4;
+  color: #845315;
+}
+.policyRow .block {
+  background: #fae9df;
+  color: #913817;
+}
+.policyRow.current {
+  background: #f1f8ed;
+}
+.ruleActions {
+  gap: 18px;
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#applyHint {
+  margin-right: auto;
+}
+@media (max-width: 930px) {
+  .optionGrid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .optionGrid label {
+    padding: 14px;
+  }
+  #ruleForm {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 650px) {
+  #ruleForm {
+    grid-template-columns: 1fr;
+  }
+  .policyRow {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .policyRow .protocol {
+    grid-column: 2;
+  }
+  #ruleList {
+    max-height: 590px;
+  }
+  .policyRow .controls button {
+    min-width: 40px;
+    min-height: 44px;
+  }
+  .policyRow .controls {
+    grid-column: 2;
+    justify-content: space-between;
+  }
+  #applyHint {
+    width: 100%;
+  }
+  #policy h2,
+  #recovery h2 {
+    font-size: 18px;
+  }
+  #policy .outline {
+    padding-inline: 10px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

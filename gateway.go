@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	proxyPort  = 19451
-	dnsPort    = 19453
-	fwMark     = "0x424c"
-	routeTable = "20971"
+	proxyPort = 19451
+	dnsPort   = 19453
+	fwMark    = "0x424c"
+	// BusyBox ip in stock OpenWrt only accepts 8-bit table IDs.
+	routeTable = "213"
 	preference = "10561"
 )
 
@@ -40,7 +41,7 @@ type gateway interface {
 var (
 	errRoute      = errors.New("cannot install or remove LAN routing")
 	ifName        = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]{0,14}$`)
-	reservedRoute = regexp.MustCompile(`(^|\s)(10561:|(?:table|lookup) 20971\b|fwmark (?:0x0*424c|16972)\b)`)
+	reservedRoute = regexp.MustCompile(`(^|\s)(` + preference + `:|(?:table|lookup)\s+` + routeTable + `\b|fwmark (?:0x0*424c|16972)\b)`)
 )
 
 type firewallCommand struct {
@@ -54,10 +55,12 @@ type router struct {
 	address string
 }
 
-func newGateway(lan, dns, backend string, panel, socks int) (*router, error) {
+func validResolver(dns string) bool {
 	resolver, err := netip.ParseAddr(dns)
-	if runtime.GOOS != "linux" || !ifName.MatchString(lan) || lan == "lo" || err != nil || !resolver.Is4() || !resolver.IsGlobalUnicast() ||
-		resolver.As4()[0] == 0 || resolver.As4()[0] >= 224 || backend != "nft" && backend != "iptables" ||
+	return err == nil && resolver.Is4() && resolver.IsGlobalUnicast() && resolver.As4()[0] != 0 && resolver.As4()[0] < 224
+}
+func newGateway(lan, dns, backend string, panel, socks int) (*router, error) {
+	if runtime.GOOS != "linux" || !ifName.MatchString(lan) || lan == "lo" || !validResolver(dns) || backend != "nft" && backend != "iptables" ||
 		panel == proxyPort || panel == dnsPort || socks == proxyPort || socks == dnsPort {
 		return nil, errRoute
 	}
@@ -74,8 +77,8 @@ func (g *router) inbounds() []object {
 	// DNS needs conntrack's reverse NAT: the client must see the resolver
 	// it originally queried as the source, including for UDP replies.
 	return []object{
-		{"listen": "127.0.0.1", "port": proxyPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "followRedirect": true}, "streamSettings": object{"sockopt": object{"tproxy": "tproxy"}}},
-		{"listen": g.address, "port": dnsPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "address": g.info.DNS, "port": 53}},
+		{"tag": "lan", "listen": "127.0.0.1", "port": proxyPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "followRedirect": true}, "streamSettings": object{"sockopt": object{"tproxy": "tproxy"}}},
+		{"tag": "resolver", "listen": g.address, "port": dnsPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "address": g.info.DNS, "port": 53}},
 	}
 }
 

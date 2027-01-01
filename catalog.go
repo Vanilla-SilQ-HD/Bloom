@@ -29,18 +29,25 @@ type subscription struct {
 	url string
 }
 type catalog struct {
-	servers []*profile
-	sources []subscription
-	active  string
+	servers  []*profile
+	sources  []subscription
+	active   string
+	rules    []route
+	options  preferences
+	resume   bool
+	locale   string
+	resolver string
 }
 type change struct {
 	Added   int `json:"added"`
 	Skipped int `json:"skipped"`
 }
 type command struct {
-	Key  string `json:"key,omitempty"`
-	Link string `json:"link,omitempty"`
-	ID   string `json:"id,omitempty"`
+	Rules   *[]route     `json:"rules,omitempty"`
+	Options *preferences `json:"options,omitempty"`
+	Key     string       `json:"key,omitempty"`
+	Link    string       `json:"link,omitempty"`
+	ID      string       `json:"id,omitempty"`
 }
 
 func (c catalog) server(key string) *profile {
@@ -60,9 +67,15 @@ func (c catalog) source(key string) *subscription {
 	return nil
 }
 func (c catalog) clone() catalog {
-	return catalog{servers: slices.Clone(c.servers), sources: slices.Clone(c.sources), active: c.active}
+	c.servers = slices.Clone(c.servers)
+	c.sources = slices.Clone(c.sources)
+	c.rules = slices.Clone(c.rules)
+	return c
 }
 func (c catalog) public(s *status) {
+	s.Rules = append([]route{}, c.rules...)
+	s.Options = c.options
+	s.Locale = c.locale
 	s.Servers = make([]endpoint, 0, len(c.servers))
 	s.Sources = make([]sourceInfo, 0, len(c.sources))
 	for _, p := range c.servers {
@@ -84,6 +97,8 @@ func (c *catalog) chooseFirst() {
 	c.active = ""
 	if len(c.servers) > 0 {
 		c.active = c.servers[0].Key
+	} else {
+		c.resume = false
 	}
 }
 
@@ -138,20 +153,24 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 	if src == nil || src.url != raw {
 		return "not_found"
 	}
-	old := map[connection]string{}
+	old := map[connection]*profile{}
 	for _, p := range c.servers {
 		if p.Source == id {
-			old[p.identity()] = p.Key
+			old[p.identity()] = p
 		}
 	}
 	c.servers = slices.DeleteFunc(c.servers, func(p *profile) bool { return p.Source == id })
 	for _, p := range items {
-		p.Source = id
-		p.Key = old[p.identity()]
-		if p.Key == "" {
+		if prior := old[p.identity()]; prior != nil {
+			if prior.alias != "" {
+				p = renameLegacy(p, prior.alias)
+			}
+			p.Key = prior.Key
+		} else {
 			p.Key = token()
 			result.Added++
 		}
+		p.Source = id
 		c.servers = append(c.servers, p)
 	}
 	src.Count = len(items)
@@ -163,6 +182,15 @@ func (c *catalog) replaceSource(id, raw string, items []*profile, result *change
 
 func (c *catalog) update(action string, cmd command, items []*profile, running bool, result *change) string {
 	switch action {
+	case "rules":
+		if cmd.Rules == nil {
+			return "bad_rule"
+		}
+		list, code := validateRoutes(*cmd.Rules)
+		if code != "" {
+			return code
+		}
+		c.rules = list
 	case "profile", "import":
 		if code := c.addManual(items, !running, result); code != "" {
 			return code

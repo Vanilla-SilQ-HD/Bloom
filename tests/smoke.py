@@ -59,6 +59,22 @@ def exercise(name, emulator=None):
             assert not state["engine"] and state["profile"]["name"] == "Demo"
             assert "gateway" not in state and not state["persistent"]
             original = state["profile"]["key"]
+            assert not state["monitor"]["wanted"] and not any(state["options"].values())
+            rule = {"kind": "domain", "target": "example.org", "action": "block"}
+            assert request("POST", "/api/rules", 200, {"rules": [rule]})["rules"] == [
+                rule
+            ]
+            assert (
+                request("POST", "/api/rules", 409, {"rules": [rule, rule]})["error"]
+                == "duplicate_rule"
+            )
+            assert (
+                request("POST", "/api/options", 409, {"options": {"restore": True}})[
+                    "error"
+                ]
+                == "need_state"
+            )
+            assert request("GET", "/api/state", 200)["rules"] == [rule]
             reality = (
                 f"vless://{uid}@edge.test:443?security=reality&sni=site.test&sid=aa"
                 "&pbk=KQpbt6A1Zguxnq6a-7FaSE7VnBX-1H4_ubEKtsneH1w#Preview"

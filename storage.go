@@ -14,6 +14,7 @@ import (
 const maxState = 8 << 20
 
 type diskServer struct {
+	Alias  string `json:"alias,omitempty"`
 	Key    string `json:"key"`
 	Source string `json:"source,omitempty"`
 	Link   string `json:"link"`
@@ -25,10 +26,15 @@ type diskSource struct {
 	Skipped int    `json:"skipped"`
 }
 type diskCatalog struct {
-	Format  int          `json:"format"`
-	Active  string       `json:"active"`
-	Servers []diskServer `json:"servers"`
-	Sources []diskSource `json:"sources"`
+	Rules    []route      `json:"rules,omitempty"`
+	Options  preferences  `json:"options"`
+	Resume   bool         `json:"resume,omitempty"`
+	Locale   string       `json:"locale,omitempty"`
+	Resolver string       `json:"resolver,omitempty"`
+	Format   int          `json:"format"`
+	Active   string       `json:"active"`
+	Servers  []diskServer `json:"servers"`
+	Sources  []diskSource `json:"sources"`
 }
 
 var (
@@ -61,6 +67,12 @@ func (data diskCatalog) restore() (catalog, error) {
 		if !valid(raw.Key) || code != "" {
 			return catalog{}, errState
 		}
+		if raw.Alias != "" {
+			p = renameLegacy(p, raw.Alias)
+			if p.alias == "" {
+				return catalog{}, errState
+			}
+		}
 		if raw.Source != "" {
 			src := c.source(raw.Source)
 			if src == nil {
@@ -80,6 +92,11 @@ func (data diskCatalog) restore() (catalog, error) {
 		return catalog{}, errState
 	}
 	c.active = data.Active
+	rules, code := validateRoutes(data.Rules)
+	if code != "" || data.Locale != "" && data.Locale != "ru" && data.Locale != "en" || data.Resolver != "" && !validResolver(data.Resolver) || data.Resume && (!data.Options.Restore || data.Active == "") {
+		return catalog{}, errState
+	}
+	c.rules, c.options, c.resume, c.locale, c.resolver = rules, data.Options, data.Resume, data.Locale, data.Resolver
 	return c, nil
 }
 
@@ -128,35 +145,45 @@ func (m *manager) openState(dir string) error {
 	} else if !os.IsNotExist(err) {
 		return errState
 	}
-	m.store = func(c catalog) error {
-		if privatePath(dir, true) != nil {
-			return errState
-		}
-		if err := privatePath(path, false); err != nil && !os.IsNotExist(err) {
-			return errState
-		}
-		data := diskCatalog{Format: 1, Active: c.active}
-		for _, p := range c.servers {
-			data.Servers = append(data.Servers, diskServer{p.Key, p.Source, p.link})
-		}
-		for _, s := range c.sources {
-			data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
-		}
-		f, err := os.CreateTemp(dir, ".catalog-*")
-		if err != nil {
-			return errState
-		}
-		defer os.Remove(f.Name())
-		enc := json.NewEncoder(f)
-		enc.SetEscapeHTML(false)
-		err = enc.Encode(data)
-		if err == nil {
-			err = f.Sync()
-		}
-		if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
-			return errState
-		}
-		return nil
+	m.store = func(c catalog) error { return saveCatalog(dir, c, false) }
+	return nil
+}
+func saveCatalog(dir string, c catalog, createOnly bool) error {
+	path := filepath.Join(dir, "catalog.json")
+	if privatePath(dir, true) != nil {
+		return errState
+	}
+	if err := privatePath(path, false); err != nil && !os.IsNotExist(err) {
+		return errState
+	}
+	data := diskCatalog{Format: 1, Active: c.active, Rules: c.rules, Options: c.options, Resume: c.resume, Locale: c.locale, Resolver: c.resolver}
+	for _, p := range c.servers {
+		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link})
+	}
+	for _, s := range c.sources {
+		data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
+	}
+	f, err := os.CreateTemp(dir, ".catalog-*")
+	if err != nil {
+		return errState
+	}
+	defer os.Remove(f.Name())
+	enc := json.NewEncoder(f)
+	enc.SetEscapeHTML(false)
+	err = enc.Encode(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if f.Close() != nil || err != nil {
+		return errState
+	}
+	// An importer must never replace a file published by another writer.
+	publish := os.Rename
+	if createOnly {
+		publish = os.Link
+	}
+	if publish(f.Name(), path) != nil {
+		return errState
 	}
 	return nil
 }

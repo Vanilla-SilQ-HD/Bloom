@@ -34,7 +34,7 @@ jobs:
         run: |
           npm ci --prefix tests --ignore-scripts --no-audit --no-fund
           sudo apt-get -o Acquire::Retries=2 update
-          sudo apt-get install -y --no-install-recommends qemu-user-static iproute2 iptables nftables openssl
+          sudo apt-get install -y --no-install-recommends qemu-user-static iproute2 iptables nftables openssl bubblewrap
           cd "$RUNNER_TEMP"
           curl --retry 2 -fsSLo engine.zip https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
           echo '0bbcb82064445b3bac014f36769a5edb0450572648663980b37348c4ecd2b6dd  engine.zip' | sha256sum --strict -c -
@@ -50,6 +50,18 @@ jobs:
         run: GOPROXY=off sh build.sh
       - name: Exercise all six Linux builds
         run: python3 -Bu tests/smoke.py --qemu-dir /usr/bin
+      - name: Verify the offline installer and migration in disposable Entware and OpenWrt roots
+        timeout-minutes: 2
+        run: |
+          stage=$(mktemp -d /tmp/bloom-install.XXXXXXXX)
+          chmod 711 "$stage"
+          mkdir "$stage/dist" "$stage/tests"
+          install -m 755 dist/bloom-next-linux-x86_64 "$stage/dist/"
+          install -m 755 "$BLOOM_TEST_XRAY" "$stage/xray"
+          install -m 644 install-next.sh "$stage/"
+          install -m 644 tests/install.py "$stage/tests/"
+          cd "$stage"
+          timeout -k 3 90 sudo -n env BLOOM_TEST_XRAY="$stage/xray" /usr/bin/python3 -Bu tests/install.py
       - name: Check LAN routing, REALITY, DNS and crash protection on isolated Linux networks
         timeout-minutes: 3
         run: |
@@ -73,7 +85,7 @@ jobs:
       - name: Test both languages in Chrome
         run: npm --prefix tests test
       - name: Archive the preview without Xray
-        run: tar -czf "$RUNNER_TEMP/bloom-next.tar.gz" README.md README.en.md docs dist
+        run: tar -czf "$RUNNER_TEMP/bloom-next.tar.gz" README.md README.en.md install-next.sh docs dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bloom-next-preview

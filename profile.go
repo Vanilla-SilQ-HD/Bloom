@@ -27,6 +27,7 @@ type endpoint struct {
 
 type profile struct {
 	endpoint
+	alias                                   string
 	id                                      string
 	link                                    string
 	pbk, shortID, fingerprint, spider, alpn string
@@ -177,19 +178,27 @@ func (p *profile) outbound(systemCA bool) object {
 		}
 		stream["tlsSettings"] = tls
 	}
-	return object{"protocol": "vless", "settings": settings, "streamSettings": stream}
+	return object{"tag": "vpn", "protocol": "vless", "settings": settings, "streamSettings": stream}
 }
 
 // The operator supplies the Xray executable. No raw JSON, outbound fallback,
 // insecure certificate switch, or arbitrary CLI arguments can enter via a link.
 func (p *profile) config(port int, systemCA bool, extra ...object) ([]byte, error) {
+	return p.configWithRules(port, systemCA, nil, extra...)
+}
+
+func (p *profile) configWithRules(port int, systemCA bool, rules []route, extra ...object) ([]byte, error) {
 	inbounds := []object{{
 		"listen": "127.0.0.1", "port": port, "protocol": "socks",
 		"settings": object{"auth": "noauth", "udp": false},
 	}}
-	return json.Marshal(object{
+	config := object{
 		"log":       object{"loglevel": "none"},
 		"inbounds":  append(inbounds, extra...),
 		"outbounds": []object{p.outbound(systemCA)},
-	})
+	}
+	if len(extra) > 0 {
+		applyRoutes(config, rules)
+	}
+	return json.Marshal(config)
 }

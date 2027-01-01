@@ -11,3 +11,5 @@ import (
 func ownedByService(info os.FileInfo) bool { return true }
 
 func prepareChild(cmd *exec.Cmd) {}
+
+func serviceFiles(dir, key string) (func(), error) { return nil, errState }

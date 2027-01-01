@@ -103,18 +103,70 @@ async function exercise(url, key, shots) {
     await p.reload();
     await p.getByText('Прокси готов', { exact: true }).waitFor();
     assert.equal(await p.locator('#serverList .entry').count(), 3);
+    assert(await get('auto').isDisabled());
+    assert(await get('restore').isDisabled());
+    await click('recover');
+    await p.waitForFunction(() => document.querySelector('#recover:checked:enabled'));
+    await click('toggleRules');
+    const addRule = async (kind, target, action) => {
+      await get('ruleKind').selectOption(kind);
+      await get('ruleTarget').fill(target);
+      await get('ruleAction').selectOption(action);
+      await click('addRule');
+    };
+    const rows = p.locator('.policyRow');
+    await addRule('domain', 'Example.ORG.', 'block');
+    await addRule('ip', '198.51.100.0/24', 'vpn');
+    await addRule('device', '192.168.1.25', 'direct');
+    await rows.first().locator('.down').click();
+    await rows.last().locator('.up').click();
+    await rows.nth(1).locator('.edit').click();
+    await get('ruleTarget').fill('192.168.1.28');
+    await click('addRule');
+    await click('applyRules');
+    await click('dismiss');
+    assert(await get('applyRules').isVisible());
+    await click('applyRules');
+    await click('proceed');
+    await p.getByText('Правила сохранены.').waitFor();
+    await p.reload();
+    await click('toggleRules');
+    assert(await get('recover').isChecked());
+    assert.deepEqual(await rows.locator('b').allTextContents(), [
+      '198.51.100.0/24',
+      '192.168.1.28',
+      'example.org',
+    ]);
+    await addRule('domain', 'EXAMPLE.org', 'vpn');
+    await click('applyRules');
+    await click('proceed');
+    await p.getByText('Такое условие уже есть.', { exact: false }).waitFor();
+    await click('discardRules');
+    assert.equal(await rows.count(), 3);
     await layout('desktop-ru');
     await click('checkBtn');
     await p.getByText('SOCKS5 отвечает.', { exact: false }).waitFor();
     await click('en');
     await p.reload();
     await p.getByText('Proxy ready', { exact: true }).waitFor();
+    await click('toggleRules');
+    assert.equal(
+      await rows
+        .locator('.protocol')
+        .allTextContents()
+        .then((x) => x.join(',')),
+      'Use VPN,Direct,Block',
+    );
     await layout('desktop-en');
     await p.setViewportSize({ width: 390, height: 844 });
     await layout('mobile-en');
     await click('ru');
     await p.setViewportSize({ width: 320, height: 714 });
     await layout('mobile-ru');
+    for (let i = 0; i < 3; i++) await rows.last().locator('.remove').click();
+    await click('applyRules');
+    await p.getByText('Правила сохранены.').waitFor();
+    assert.equal(await rows.count(), 0);
     await click('powerBtn');
     await get('edit').waitFor();
     await click('edit');

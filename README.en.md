@@ -4,7 +4,7 @@
 
 Bloom manages VLESS servers, subscriptions and traffic for individual apps or a dedicated network. The Go service and English and Russian dashboard build from this branch without Bloom Router archives. Traffic goes through a separate [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) process.
 
-**This is a preview.** The default mode provides local SOCKS5. The optional router mode has been tested on isolated Linux networks. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next`. Keep your existing installation in place.
+**This is a preview.** The default mode provides local SOCKS5. The optional router mode has been tested on OpenWrt 24.10.2 x86-64 in QEMU and isolated Linux with simulated Entware and `opkg`. Physical OpenWrt and Keenetic routers have yet to be tested. The 0.2.x updater does not install `next`. Keep your existing installation in place.
 
 ![Bloom server list with a REALITY profile selected](docs/desktop-en.png)
 
@@ -45,7 +45,7 @@ Signing out ends the dashboard session. To stop the proxy, click **Disconnect**.
 | `-xray` | Absolute path to the Xray executable. Without it you can still manage and inspect profiles. |
 | `-probe-url` | HTTPS test URL without credentials, query or fragment. Bloom sends a GET through SOCKS5 and requires a 2xx response. Redirects are disabled. |
 | `-system-ca` | Use system trust roots for Xray TLS. Hostname and chain verification remain enabled. |
-| `-state` | Absolute path to a dedicated private directory. Bloom restores the list, subscriptions and selection after restart. Connect manually. |
+| `-state` | Absolute path to a dedicated private directory. Stores servers, subscriptions, selection, rules and recovery settings. Connect manually the first time. |
 
 By default, the list stays in memory until Bloom exits. **With `-state`, complete links and credentials are written to `catalog.json` without encryption.** On Linux the service user must own the directory and file. Use `0700` for the directory and `0600` for the file. On Windows restrict the directory ACL. Give each instance its own directory. Keep the file, sign-in key and links private.
 
@@ -53,7 +53,7 @@ Bloom passes the configuration to Xray on standard input. The dashboard receives
 
 ## Linux router mode
 
-**Use a separate test network with local console access.** You need privileges for network administration and transparent sockets, iproute2's `ip`, [Linux TPROXY support](https://docs.kernel.org/networking/tproxy.html), NAT, and nftables or iptables. Choose a dedicated incoming LAN interface with IPv4. Disable hardware and software flow offload in the lab. Accelerated flows can bypass these rules. Avoid running other traffic interceptors or Bloom 0.2.x at the same time.
+**Use a separate test network with local console access.** You need privileges for network administration and transparent sockets, `ip` with policy routing support, [Linux TPROXY support](https://docs.kernel.org/networking/tproxy.html), NAT, and nftables or iptables. Choose a dedicated incoming LAN interface with IPv4. Disable hardware and software flow offload in the lab. Accelerated flows can bypass these rules. Avoid running other traffic interceptors or Bloom 0.2.x at the same time.
 
 This example uses a test network on `br-lan`. Supply your LAN interface name and the IPv4 address of a resolver reachable from the VPN server.
 
@@ -64,12 +64,75 @@ This example uses a test network on `br-lan`. Supply your LAN interface name and
 
 For iptables, replace `nft` with `iptables`. When the kernel supports IPv6, ip6tables is also required. The dashboard listens on `127.0.0.1` only. To reach it remotely, forward its port over SSH from your computer, for example `ssh -N -L 8765:127.0.0.1:8765 user@router`.
 
-- **Connect** installs rules for traffic entering the selected interface. Outbound IPv4 TCP and UDP go through VLESS. DNS on TCP and UDP port 53 goes to the chosen resolver through VLESS, including requests to the router itself. Clients see replies from the address they queried. DoH and DoT travel as ordinary connections.
+- **Connect** installs rules for traffic entering the selected interface. Outbound IPv4 TCP and UDP go through VLESS by default, subject to your rules. DNS on TCP and UDP port 53 goes to the chosen resolver through VLESS, including requests to the router itself. Clients see replies from the address they queried. DoH and DoT travel as ordinary connections.
 - Direct forwarding from that interface is blocked, including IPv6 and ICMP. This also affects other routed subnets. Local router services other than DNS remain subject to the existing rules. Traffic originating on the router, including subscription downloads and VPN server name resolution, uses the system network.
 - Once rules are installed, an Xray failure leaves the block in place. Reconnect or click **Remove block**. **Disconnect**, `Ctrl+C` and SIGTERM remove the rules and restore normal routing. Killing Bloom itself with SIGKILL can leave rules behind. An external firewall reload can remove them. This preview does not protect system startup or external rule changes.
-- For troubleshooting, inspect the `inet bloom_next` table or `BLOOM_NEXT` chain and `bloom_next` comments, mark `0x424c`, priority `10561`, route table `20971` and ports `19451` and `19453`. If cleanup fails, retry from the dashboard. After an abrupt shutdown check the lab state before restarting. Avoid flushing shared chains.
+- For troubleshooting, inspect the `inet bloom_next` table or `BLOOM_NEXT` chain and `bloom_next` comments, mark `0x424c`, priority `10561`, route table `213` and ports `19451` and `19453`. If cleanup fails, retry from the dashboard. After an abrupt shutdown check the lab state before restarting. Avoid flushing shared chains.
 
-[Router dashboard in the isolated lab](docs/lan-en.png). This build has no OpenWrt or Keenetic startup services, installer or migration from 0.2.x.
+[Router dashboard in the isolated lab](docs/lan-en.png)
+
+## Install on OpenWrt or Keenetic with Entware
+
+The standalone `bloom-next` service leaves the Bloom 0.2.x installation in place. Back up your existing settings. If you want to migrate them, follow the instructions below **before installing**. Before enabling LAN mode, stop the old service, disable its startup and make sure its rules and event handlers are inactive. The installer will refuse LAN mode if it finds standard startup entries for 0.2.x.
+
+Use a trusted archive. The offline installer checks the selected program against `dist/SHA256SUMS`. This detects file corruption. Verify the archive’s origin separately. You need root, `sh`, `awk`, `sed`, `sha256sum`, an executable filesystem and a separate Xray installation. Use the tested Xray 26.12.31 build for direct routing rules.
+
+| Platform | Service | Settings | Default LAN firewall |
+| --- | --- | --- | --- |
+| OpenWrt with procd | `/etc/init.d/bloom-next` | `/etc/bloom-next` | nftables |
+| Keenetic with [Entware](https://bin.entware.net/) | `/opt/etc/init.d/S99bloom-next` | `/opt/etc/bloom-next` | iptables |
+
+On Keenetic, use an executable `/opt` filesystem with Unix permissions, a working `/opt/bin/opkg` and [rc.unslung](https://github.com/Entware/rtndev/blob/master/entware-opt/files/rc.unslung) configured to run when the volume mounts. Check kernel support for TPROXY separately. Run `ip -4 addr` to find your LAN interface. Its name depends on the device. To save space, copy only `install-next.sh`, `dist/SHA256SUMS` and the selected executable in `dist/` to your router. Run commands from the extracted directory.
+
+```sh
+# OpenWrt
+sh install-next.sh --dry-run -xray /usr/bin/xray -lan br-lan -dns 9.9.9.9
+sh install-next.sh --install -xray /usr/bin/xray -lan br-lan -dns 9.9.9.9
+cat /etc/bloom-next/access.key
+
+# Keenetic with Entware
+sh install-next.sh --dry-run -xray /opt/sbin/xray -lan br0 -dns 9.9.9.9
+sh install-next.sh --install -xray /opt/sbin/xray -lan br0 -dns 9.9.9.9
+cat /opt/etc/bloom-next/access.key
+```
+
+Choose one block and adjust the paths and DNS address. For local SOCKS5, omit `-lan` and `-dns`. For automatic selection, add `-probe-url` with your HTTPS endpoint. `--dry-run` checks arguments and required programs without installing. Bloom tests the actual firewall rules when you connect.
+
+The service starts immediately on `--install`. On first use, open the dashboard through the SSH tunnel, sign in with the key and connect manually. The key changes on every start. To upgrade, repeat the installation with all your desired options. The installer verifies the managed files and tries to restore the previous files and service if startup fails. Stopping the service temporarily restores normal routing. Both init scripts accept `start`, `stop`, `restart` and `status`.
+
+```sh
+sh install-next.sh --uninstall --dry-run
+sh install-next.sh --uninstall
+```
+
+Removal stops the service and keeps `catalog.json`. This file still contains secrets and the saved connection state. Reinstalling can resume a previously active connection. Click **Disconnect** before removing Bloom to prevent this.
+
+## Import from 0.2.x
+
+Use a local copy of the data from a stopped 0.2.x service. The example uses `/etc/bloom` for OpenWrt. On Entware substitute `/opt/etc/bloom` and `/opt/etc/bloom-next`. If a catalog or a `next` service already exists, use a fresh destination for a test import.
+
+```sh
+sh install-next.sh --migrate /etc/bloom -state /etc/bloom-next --dry-run
+sh install-next.sh --migrate /etc/bloom -state /etc/bloom-next
+```
+
+- Bloom reads `subscriptions.json` and, if present, `selection.json`, `settings.json`, `routing.json` and `devices.json`. It imports supported VLESS links, cached public HTTPS subscriptions, names, selection, language, IPv4 DNS and the connection startup preference. Check the selected server if the original one could not be imported. A language chosen in the browser takes priority. An explicit `-dns` overrides the imported resolver.
+- Review the skip counts first. The importer stays offline, leaves the VPN disconnected, preserves source files and refuses to replace an existing `catalog.json`. It skips encrypted backups, the old dashboard password, system lists, update jobs and incompatible profiles.
+- For device rules, add `-device-map /root/devices-map.json` to both commands. Reserve the address in DHCP first. A sample file contains `{"02:22:33:44:55:66":"192.168.9.2"}`. Explicit exceptions to VPN routing require `-import-direct` and are skipped by default. Review the rule order before connecting.
+
+## Routing and recovery
+
+Rules apply only to the selected LAN interface. Add up to 256 conditions and arrange them in order. **The first match wins**. Choose VPN, block or direct access for each condition. Direct access exposes your network’s public IP to the destination. Applying rules in active LAN mode restarts Xray and interrupts existing connections. If startup or the configured HTTPS check fails, Bloom attempts to restore the previous rules.
+
+- A domain includes its subdomains and requires a visible name in HTTP, TLS or QUIC. Encrypted names may not match. Name detection preserves the original destination. See [Xray routing](https://xtls.github.io/en/config/routing.html).
+- Use a destination IPv4 address or network prefix such as `198.51.100.0/24`. Device rules match a fixed source IPv4 address. A client can change its IP.
+- Intercepted DNS on port 53, the local proxy and HTTPS checks stay on the VPN. Direct routing is intended for external IPv4 addresses. Private ranges are blocked on the direct outbound.
+
+**Recovery** has three settings. A fresh service installation enables the first two. Without a state directory all three start off.
+
+1. **Restart Xray** retries after a crash with increasing delays. In LAN mode Bloom also watches the main IPv4 default route. After a WAN interface, gateway or address change, or a detected outage, it waits for two identical samples before restarting Xray with forwarding still blocked. This recovers stalled UDP sessions and interrupts active TCP connections. Policy routes in other tables and brief outages between samples may go unnoticed.
+2. **Connect on startup** requires `-state`. Bloom remembers whether the VPN was on. Disconnecting manually cancels automatic reconnection. There is no traffic protection before the service starts.
+3. **Automatic server selection** includes Xray recovery and requires `-probe-url`. The default `-check-every` interval is 45 seconds. Values from `3s` to `1h` are accepted. After two failed checks, Bloom tests another server from the same subscription in a separate Xray process. Manually added servers form their own group. Bloom switches only after an HTTPS success. If the test site itself is down, the current server stays selected.
 
 ## Build and test
 
@@ -81,17 +144,18 @@ go build -trimpath -o bloom-next .
 sh build.sh
 ```
 
-Additional Linux x86-64 tests use Python 3, QEMU user mode, Chrome, Node.js 24 and a separate Xray binary. Only point `BLOOM_TEST_XRAY` at an executable you trust. The browser test requires free ports 28561 and 28562.
+Additional Linux x86-64 tests use Python 3, Bubblewrap, QEMU user mode, Chrome, Node.js 24 and a separate Xray binary. Only point `BLOOM_TEST_XRAY` at an executable you trust. The browser test requires free ports 28561 and 28562.
 
 ```sh
 export BLOOM_TEST_XRAY=/usr/local/bin/xray
 go test -race -v -count=1 ./...
 python3 tests/smoke.py --qemu-dir /usr/bin
+python3 -Bu tests/install.py
 npm ci --prefix tests --ignore-scripts
 npm --prefix tests test
 ```
 
-The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers HTTPS subscriptions, TLS, REALITY Vision, TCP, UDP, DNS, IPv6 blocking, Xray failure and cleanup.
+The network test uses `unshare`, OpenSSL, iproute2 and the selected firewall. A client, router and provider run in separate Linux network namespaces. All addresses and certificates are test fixtures. It covers HTTPS subscriptions, TLS, REALITY Vision, TCP, UDP, DNS, IPv6 blocking, rule order, crash recovery, UDP port reuse after WAN changes, automatic server selection and cleanup. The installer test uses disposable filesystems and simulated `opkg` and `rc.common` inside Bubblewrap.
 
 ```sh
 export BLOOM_TEST_APP="$PWD/dist/bloom-next-linux-x86_64"

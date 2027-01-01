@@ -107,7 +107,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := strings.TrimPrefix(path, "/api/")
 	switch action {
 	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state",
-		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe":
+		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options":
 	default:
 		reject(w, 404, "unknown")
 		return
@@ -128,7 +128,9 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit := int64(8192)
-		if action == "import" {
+		if action == "rules" {
+			limit = 96 << 10
+		} else if action == "import" {
 			limit = maxFeed + 8192
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))

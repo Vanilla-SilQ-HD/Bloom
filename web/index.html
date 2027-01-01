@@ -27,6 +27,15 @@
         <path d="m12 11 8-8 2 2m-5 1 2 2" />
       </symbol>
       <symbol id="icon-wave" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></symbol>
+      <symbol id="icon-route" viewBox="0 0 24 24">
+        <path d="M6 17V7m0 7c7 0 12-1 12-7" />
+        <circle cx="6" cy="5" r="2" />
+        <circle cx="18" cy="5" r="2" />
+        <circle cx="6" cy="19" r="2" />
+      </symbol>
+      <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" /></symbol>
+      <symbol id="icon-down" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" /></symbol>
+      <symbol id="icon-edit" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4L8 20H4zM13 7l4 4" /></symbol>
       <symbol id="icon-list" viewBox="0 0 24 24">
         <path d="M8 5h12M8 12h12M8 19h12M3 5h.2M3 12h.2M3 19h.2" />
       </symbol>
@@ -192,6 +201,77 @@
         <div id="feeds" hidden>
           <h3 data-i="feeds"></h3>
           <div id="sourceList"></div>
+        </div>
+      </section>
+      <section id="recovery" class="diagnostics" hidden>
+        <div class="split">
+          <h2>
+            <svg><use href="#icon-refresh" /></svg><span data-i="recovery"></span>
+          </h2>
+          <span id="healthState" class="protocol" role="status"></span>
+        </div>
+        <div class="optionGrid">
+          <label
+            ><span><b data-i="recover"></b><small id="recoverText"></small></span
+            ><input id="recover" type="checkbox" role="switch"
+          /></label>
+          <label
+            ><span><b data-i="restore"></b><small id="restoreText"></small></span
+            ><input id="restore" type="checkbox" role="switch"
+          /></label>
+          <label
+            ><span><b data-i="auto"></b><small id="autoText"></small></span
+            ><input id="auto" type="checkbox" role="switch"
+          /></label>
+        </div>
+        <p id="recoveryInfo"></p>
+      </section>
+      <section id="policy" class="diagnostics" hidden>
+        <div class="split">
+          <h2>
+            <svg><use href="#icon-route" /></svg><span data-i="rules"></span
+            ><span id="ruleCount" class="protocol"></span>
+          </h2>
+          <button class="outline" aria-controls="rulePanel" id="toggleRules"></button>
+        </div>
+        <div id="rulePanel" hidden>
+          <p id="rulesIntro"></p>
+          <p id="ruleMode"></p>
+          <form id="ruleForm">
+            <label
+              ><span data-i="kind"></span
+              ><select id="ruleKind">
+                <option value="domain" data-i="domain"></option>
+                <option value="ip" data-i="ip"></option>
+                <option value="device" data-i="device"></option></select
+            ></label>
+            <label
+              ><span data-i="target"></span
+              ><input
+                id="ruleTarget"
+                type="text"
+                maxlength="254"
+                required
+                autocomplete="off"
+                spellcheck="false"
+                autocapitalize="off"
+            /></label>
+            <label
+              ><span data-i="action"></span
+              ><select id="ruleAction">
+                <option value="vpn" data-i="vpn"></option>
+                <option value="block" data-i="block"></option>
+                <option value="direct" data-i="direct"></option></select
+            ></label>
+            <button type="submit" class="submit" id="addRule"></button>
+          </form>
+          <small id="kindHelp"></small>
+          <div id="ruleList"></div>
+          <div class="ruleActions" hidden id="ruleActions">
+            <p id="applyHint"></p>
+            <button class="quiet" id="discardRules" data-i="cancel"></button>
+            <button class="submit" id="applyRules" data-i="apply"></button>
+          </div>
         </div>
       </section>
       <section class="diagnostics" hidden id="diagnostics">
