@@ -23,6 +23,14 @@ if [ "$1" = start ]; then
 	exit $?
 fi
 
+# A route can change while the hotplug fingerprint is being processed.
+# A missing default during ifdown is normal. Keep the last usable address.
+if [ "$1" = synced ]; then
+	current=$(wan4)
+	[ -z "$current" ] || [ "$current" = "$(cat "$state" 2>/dev/null)" ]
+	exit $?
+fi
+
 # Only a still-open Bloom transport bound to a vanished WAN address can
 # trigger the heavier recovery. Never interrupt another application's TCP.
 stale() {

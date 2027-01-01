@@ -60,7 +60,16 @@ def openwrt_service(archive):
         reload = b'/etc/init.d/bloom reload'
         check(sha(original) == 'f0718659fa847212f2cdf1757727a15b21d75e8c16db31b2b2a30d2f47d4c172'
               and original.count(reload) == 1, "unexpected hotplug hook")
-        event = original.replace(reload, b'/usr/share/bloom/route-bin/uplink change')
+        # A transient route or socket change can abort guarded recovery.
+        # Do not acknowledge that event or trust a cached fingerprint until
+        # the worker has recorded the current address. Keep the three passes.
+        cached = b'[ "$new" = "$(cat "$fp" 2>/dev/null)" ]'
+        dispatch = cached + b' && break\n\t\t' + reload + b' >/dev/null 2>&1 || break'
+        check(original.count(dispatch) == 1, "unexpected hotplug dispatch")
+        event = original.replace(dispatch, b'up=/usr/share/bloom/route-bin/uplink\n\t\t' +
+                                 cached + b' && "$up" synced && break\n'
+                                 b'\t\t"$up" change || break\n'
+                                 b'\t\t"$up" synced || continue')
         # A recovery can take longer than the stock 15-second lock timeout.
         since = b'since=$(cat "$lock/ts"'
         check(event.count(since) == 1, "unexpected hotplug lock")

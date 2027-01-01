@@ -157,6 +157,9 @@ def exercise_stress(router, version, duration, outage):
                 shell("ACTION=ifupdate INTERFACE=wan sh /etc/hotplug.d/iface/90-bloom")
                 time.sleep(6)
                 assert api("state")["connection"]["since"] == since, "Lease renewal restarted VPN"
+                recovery.check_cached_lease(router)
+                connected(peer, resolver)
+                check()
                 restored = True
             elif restored and elapsed() >= duration:
                 break

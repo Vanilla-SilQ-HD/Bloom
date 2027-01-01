@@ -116,6 +116,10 @@ If you use custom conntrack zones, check that 45313 is free. Bloom skips this ch
 <a id="wan-udp"></a>
 ### UDP recovery after a WAN address change
 
+When WAN addresses change in quick succession, OpenWrt can report the new network before the previous check finishes. The hook compares the current WAN IPv4 addresses with the last addresses Bloom recorded. If they differ, the hook checks again even when the routes match its cache. Each batch of events gets up to three passes. Bloom keeps the last usable address while there is no default route.
+
+If the selected server also goes offline during a WAN change, Auto mode looks for another available server in the subscription. In some tests on a heavily loaded ARM64 emulator, replies on the original UDP ports did not resume within 120 seconds. We have no timing measurements from physical routers.
+
 In 0.2.3 and 0.2.4 new requests worked after WAN recovery, but an app reusing the same local UDP port could stop receiving replies. On OpenWrt, [uplink](openwrt/uplink) records the IPv4 addresses of the default uplink in `/var/run/bloom-wan4`. The 90-bloom hook first requests a normal service reload. It checks for a Bloom TCP connection on an address no longer assigned to the router. A second matching check with active interception is required before `bloom on` restarts the daemon. A lease renewal with the same address does not trigger a restart. Manual VPN off is respected.
 
 For the restart, a temporary nftables table blocks forwarded TCP and UDP to non-local addresses. With LAN DNS interception enabled, it also blocks outbound port 53 for dnsmasq outside loopback. This may pause traffic on other devices, including devices configured for direct access. The table is removed when interception and both listeners are ready or when the user turns off the VPN. The guard entries expire after 180 seconds if the helper stops unexpectedly. Keep Kill Switch enabled for protection beyond that window.

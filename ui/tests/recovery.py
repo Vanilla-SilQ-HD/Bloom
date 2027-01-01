@@ -31,6 +31,19 @@ def wait_for_uplink(router, address):
                  "cat /var/run/bloom-wan4 /var/run/bloom-wan4.pid 2>/dev/null; nft list tables; exit 1")
 
 
+def check_cached_lease(router):
+    # Reproduce a missed observation. The network fingerprint is current
+    # but the worker still has the address from before the last renewal.
+    router.shell("for n in $(seq 1 30); do [ ! -e /tmp/bloom/hotplug.lock ] && exit 0; "
+                 "sleep 1; done; exit 1")
+    router.shell("grep -Fq '10.77.0.4/' /tmp/bloom/uplink.fp && "
+                 "grep -Fxq '10.77.0.4' /var/run/bloom-wan4 && "
+                 "echo 10.77.0.2 >/var/run/bloom-wan4 && "
+                 "ACTION=ifupdate INTERFACE=wan sh /etc/hotplug.d/iface/90-bloom")
+    wait_for_uplink(router, "10.77.0.4")
+    print("Reconciled the stale WAN address despite a cached network fingerprint")
+
+
 def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=False, on_down=None):
     """Keep sending before, during and after the outage, including through any service restart."""
     stop = threading.Event()
