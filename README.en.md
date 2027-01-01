@@ -103,7 +103,11 @@ Starting with `0.3.0-preview.5`, Bloom compares firewall and routing rules with 
 
 If Bloom cannot read, restore or verify the rules, the dashboard shows [LAN protection unverified](docs/routing-warning-en.png). Pause traffic from this LAN. Check for conflicting priorities and firewall permissions, then click **Check**. Bloom also retries automatically. A successful request through the local SOCKS5 proxy alone cannot confirm LAN protection.
 
-A fallback [Linux routing rule](https://man7.org/linux/man-pages/man8/ip-rule.8.html) at priority `10562` blocks forwarding from the selected interface if interception rules disappear. This requires `ip rule` support for `iif` and `type blackhole`, including IPv6 when enabled. Local router services and the [TPROXY route](https://docs.kernel.org/networking/tproxy.html) take precedence. **If DNS interception and the startup guard are both removed, the router’s own DNS service can answer before recovery.** Resetting firewall and routing policy together can also allow direct forwarding. Keep flow offloading disabled. Clicking **Disconnect** deliberately removes protection.
+A fallback [Linux routing rule](https://man7.org/linux/man-pages/man8/ip-rule.8.html) at priority `10562` blocks forwarding from the selected interface if interception rules disappear. This requires `ip rule` support for `iif` and `type blackhole`, including IPv6 when enabled. Local router services and the [TPROXY route](https://docs.kernel.org/networking/tproxy.html) take precedence.
+
+If the kernel supports [socket-owned nftables tables](https://github.com/torvalds/linux/blob/v6.6/net/netfilter/nf_tables_api.c#L1428), Bloom adds an `inet bloom_hold_<id>` table for the selected LAN. It blocks direct forwarding and keeps port 53 queries away from the router’s DNS service while Bloom restores interception. A full nftables flush skips this table. The kernel removes it on disconnect or process exit. This also works with iptables as the main firewall if the kernel supports the required nftables feature.
+
+**The DNS section shows a warning when this additional protection is unavailable.** In that case, a full firewall reset may let the router send a client’s DNS query outside the VPN. Resetting routing policy at the same time may also allow direct forwarding. Keep flow offloading disabled. Clicking **Disconnect** deliberately removes protection.
 
 ### DNS changes and reconnection
 
@@ -228,6 +232,8 @@ Rules apply only to the selected LAN interface. Add up to 256 conditions and arr
 ## Xray and startup protection
 
 On first installation the service installer selects the [Xray-core 26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) archive for your CPU. It checks the archive size and SHA‑256, extracts only `xray` and checks the executable SHA‑256 before placing it in the settings directory. The filenames and digests are pinned in [artifacts.go](https://github.com/Vanilla-SilQ-HD/Bloom/blob/next/artifacts.go). Allow room for the ZIP in the temporary directory and the extracted program on persistent storage.
+
+**Big-endian MIPS.** On the OpenWrt 24.10.2 Malta test guest with a MIPS 24Kc CPU, the selected Xray 26.12.31 binary exited with `Illegal instruction`. Bloom itself ran and restored the traffic block. Check `xray version` on your device before connecting. If the binary is incompatible, supply a compatible build with `-xray`.
 
 - For offline installation, add `-xray-zip /tmp/Xray-linux-64.zip`, using the exact archive for your CPU. This example is for x86‑64.
 - To manage Xray yourself, supply `-xray /opt/sbin/xray` or your own absolute path. You remain responsible for this executable.

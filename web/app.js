@@ -212,6 +212,7 @@ const words = {
       'Bloom не смог проверить или восстановить правила LAN. Возможен прямой выход в сеть. Проверьте файрвол и маршруты на роутере.',
     routeRetry:
       'Bloom повторяет проверку правил для {lan}. До восстановления приостановите передачу данных на устройствах этой сети.',
+    dnsResetRisk: 'При сбросе файрвола DNS-запросы к роутеру могут временно уйти мимо VPN.',
     dnsUnknown: 'Не удалось подтвердить, что DNS-запросы устройств идут через VPN.',
     stopRetry: 'Отменить повторные попытки',
     interval: 'Проверка {host} каждые {seconds} с',
@@ -635,6 +636,7 @@ const words = {
       'Bloom could not verify or restore the LAN rules. Traffic may go directly to the internet. Check the router firewall and routes.',
     routeRetry:
       'Bloom is rechecking the rules for {lan}. Pause traffic on this network until protection is restored.',
+    dnsResetRisk: 'A firewall reset may briefly send DNS queries to the router outside the VPN.',
     dnsUnknown: 'Bloom could not confirm that device DNS queries go through the VPN.',
     stopRetry: 'Stop retrying',
     interval: 'Check {host} every {seconds} s',
@@ -1582,7 +1584,8 @@ function renderNetwork(disabled) {
     g.routeError
       ? t('dnsUnknown')
       : t(state.running ? 'dnsVia' : g.armed || g.guarded ? 'dnsHeld' : 'dnsStopped') +
-          (g.lastDNS ? ' ' + format('lastDNS', { dns: g.lastDNS }) : ''),
+          (g.lastDNS ? ' ' + format('lastDNS', { dns: g.lastDNS }) : '') +
+          ((g.guarded || g.armed) && !g.resetGuard ? ' ' + t('dnsResetRisk') : ''),
   );
 }
 $('reconnect').onclick = () => perform('reconnect');

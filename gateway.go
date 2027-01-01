@@ -36,6 +36,7 @@ type gatewayStatus struct {
 	BootGuard  bool     `json:"bootGuard"`
 	Armed      bool     `json:"armed"`
 	GuardError bool     `json:"guardError,omitempty"`
+	ResetGuard bool     `json:"resetGuard"`
 	RouteError bool     `json:"routeError,omitempty"`
 	Repairs    int      `json:"repairs"`
 }
@@ -56,14 +57,15 @@ type routeChange struct {
 }
 
 type router struct {
-	info     gatewayStatus
-	run      func(context.Context, firewallCommand) (string, error)
-	undo     []routeChange
-	ready    bool
-	address  string
-	owner    string
-	baseline map[string]string
-	ipv6     bool
+	info        gatewayStatus
+	run         func(context.Context, firewallCommand) (string, error)
+	undo        []routeChange
+	ready       bool
+	address     string
+	releaseHold func()
+	owner       string
+	baseline    map[string]string
+	ipv6        bool
 }
 
 func validResolver(dns string) bool {
@@ -166,6 +168,8 @@ func (g *router) enable(ctx context.Context) error {
 	if err := g.install(ctx); err != nil {
 		return err
 	}
+	g.releaseHold = holdLAN(g.info.LAN, g.owner)
+	g.info.ResetGuard = g.releaseHold != nil
 	g.baseline = make(map[string]string)
 	return nil
 }
@@ -228,6 +232,11 @@ func (g *router) disable() error {
 			return errRoute
 		}
 		g.undo = g.undo[:n]
+	}
+	if g.releaseHold != nil {
+		g.releaseHold()
+		g.releaseHold = nil
+		g.info.ResetGuard = false
 	}
 	g.baseline = nil
 	g.info.RouteError = false

@@ -940,8 +940,13 @@ def exercise(backend, folder):
             os.kill(bloom.pid, signal.SIGSTOP)
             try:
                 if backend == "nft":
-                    run("nft delete table inet bloom_next")
-                    run("nft delete table inet bloom_boot_0123456789abcdef")
+                    # This namespace was empty before the lab started. A full
+                    # flush must leave only the socket-owned fallback.
+                    run("nft flush ruleset")
+                    tables = run("nft list tables").splitlines()
+                    assert len(tables) == 1 and tables[0].startswith(
+                        "table inet bloom_hold_"
+                    )
                 else:
                     for table in clean_tables:
                         assert "bloom" not in table.lower()
@@ -955,6 +960,14 @@ def exercise(backend, folder):
                 check("tcp", SITE, 8000, "blocked")
                 check("udp", SITE, 8000, "blocked")
                 check("udp", SITE, 53, "blocked")
+                check("udp", ROUTER, 53, "blocked")
+                check("tcp", ROUTER, 53, "blocked")
+                check("tcp", V6, 8000, "blocked")
+                # Even if the policy fallback disappears in the same outage,
+                # the socket-owned filter must still protect this LAN.
+                run("ip -4 rule del pref 10562 iif lan0 type blackhole")
+                run("ip -6 rule del pref 10562 iif lan0 type blackhole")
+                check("udp", SITE, 8000, "blocked")
                 check("tcp", V6, 8000, "blocked")
                 check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
             finally:
@@ -963,6 +976,9 @@ def exercise(backend, folder):
                 lambda s: s["gateway"]["repairs"] > 0 and s["gateway"]["guarded"]
             )
             assert restored["gateway"]["armed"] and restored["monitor"]["restarts"] == 0
+            assert restored["gateway"]["resetGuard"]
+            for family in ("-4", "-6"):
+                assert "10562:" in run(f"ip {family} rule show")
             tunnel()
             # Simulate lost policy routing and a collision with a different
             # service. A healthy local HTTPS probe cannot clear a LAN warning.
@@ -997,6 +1013,7 @@ def exercise(backend, folder):
             wait_for(lambda s: s["running"] and s["profile"]["key"] == selected)
             tunnel()
             assert not request("disconnect")["gateway"]["armed"]
+            assert "bloom_hold_" not in run("nft list tables")
             subprocess.run(arm, check=True, timeout=6)
             direct()
             print(backend, "boot guard, restart and manual release OK", flush=True)
@@ -1047,6 +1064,7 @@ def exercise(backend, folder):
         assert before == run("ip -4 rule show")
         assert before6 == run("ip -6 rule show")
         assert "table 213" not in run("ip -4 route show table all")
+        assert "bloom_hold_" not in run("nft list tables")
         if backend == "nft":
             assert "bloom_next" not in run("nft list tables")
             assert "bloom_boot_" not in run("nft list tables")
