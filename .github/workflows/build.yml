@@ -187,7 +187,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise Entware services on MIPSEL, MIPS and ARM64
         timeout-minutes: 5
-        run: python3 -Bu ui/tests/entware_qemu.py /usr/bin
+        run: sh ui/tests/entware.sh service
       - name: Test WAN changes with and without Kill Switch on isolated Entware networks
         timeout-minutes: 6
         run: |
@@ -195,8 +195,7 @@ jobs:
           for module in iptable_filter iptable_nat iptable_mangle xt_TPROXY xt_set ip_set_hash_net ip_set_hash_ip; do
             sudo modprobe "$module"
           done
-          sudo timeout -k 5 150 unshare -Urn python3 -Bu ui/tests/entware.py
-          sudo timeout -k 5 150 unshare -Urn python3 -Bu ui/tests/entware.py --kill-switch
+          sh ui/tests/entware.sh network
       - name: Check login, both languages, screens and all resources on x86-64
         run: sh ui/tests/dashboard.sh x86_64
       - name: Reuse the same browser and QEMU installation for the other five binaries
