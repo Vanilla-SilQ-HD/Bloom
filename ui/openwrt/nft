@@ -14,6 +14,13 @@ apply_rules() {
 		return $?
 	fi
 
+	# A transport bind can fail while Bloom replaces a running tunnel.
+	# Hold the existing policy until the guard, if needed, is in place.
+	if [ "$(cat /proc/$PPID/comm 2>/dev/null)" = bloom ] &&
+		! netstat -lntp 2>/dev/null | grep -Eq "127[.]0[.]0[.]1:12345 .* $PPID/bloom *$"; then
+		/usr/share/bloom/route-bin/uplink socket "$PPID" </dev/null >/dev/null 2>&1 9>&- || return 1
+	fi
+
 	# Keep dnsmasq from using WAN while its no-resolv file is reloaded.
 	uid=
 	if [ "$(jsonfilter -i /etc/bloom/settings.json -e '@.dns.interceptLan' 2>/dev/null)" = true ]; then

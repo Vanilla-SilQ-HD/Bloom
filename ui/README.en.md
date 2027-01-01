@@ -83,6 +83,7 @@ sh tests/router.sh
 BLOOM_TEST_ARCH=aarch64 sh tests/router.sh
 sh tests/router.sh --startup
 BLOOM_TEST_ARCH=aarch64 sh tests/router.sh --startup
+sh tests/router.sh --port-conflict
 ```
 
 Installer and updater tests run in bubblewrap with local GitHub and service manager fixtures. The default updater test starts the update through the dashboard API. The `rollback` test checks that the previous executable, service scripts, password and settings return after a failed startup. The `auto` test checks overnight installation without an active session. Entware tests cover copying files into `/opt`, low storage and rollback after a write failure. They do not emulate Keenetic hardware.
@@ -119,6 +120,15 @@ For the restart, a temporary nftables table blocks forwarded TCP and UDP to non-
 A restart can end the dashboard session. Sign in again if needed. If an app still stalls, click **Reconnect** on the overview screen. This calls the existing connect API once and keeps the selected server or Auto mode. A long outage may still exceed the app’s timeout. The automatic recovery helper targets OpenWrt with IPv4 and an established Bloom TCP transport. It does not cover Entware, pure UDP transports or changes where the old address remains assigned.
 
 If you select **Disconnect** during startup, the service can finish connecting and return `on`. The dashboard checks the server, subscription and session start time. If they match, it retries the disconnect once. If the service still cannot confirm the disconnect, the dashboard shows a warning. API clients should check `connection.status` after `POST /api/disconnect`. An HTTP success code alone does not confirm `off`.
+
+<a id="port-conflict"></a>
+### If a port is busy while applying rules
+
+Bloom reopens local VPN ports when it applies new rules. If a port is busy while interception is active, the [private helper](openwrt/nft) adds a temporary traffic guard before removing interception. Bloom then checks ports 12345–12347 up to 15 times, waiting a second between checks. A retry requires two matching `Address in use` entries from the same process in the OpenWrt system log, free ports and unchanged settings. Disconnecting or changing the server selection cancels the retry.
+
+Bloom leaves the process that owns the port running. If the port stays busy, temporary protection ends. Traffic may then go directly to the internet if Kill Switch is off. Keep Kill Switch on, run `netstat -lntup` on the router to identify the service and select **Reconnect** after resolving the conflict.
+
+In the [dedicated test](tests/conflict.py), a temporary `uhttpd` process inside the virtual router claims `127.0.0.1:12345` during a rule change. The test checks that the VPN recovers after the port is released, the new blocking rule works and no tagged requests reach WAN directly during the switch. The full GitHub Actions workflow runs this test on x86-64.
 
 <a id="stress"></a>
 ### Server switching and WAN recovery

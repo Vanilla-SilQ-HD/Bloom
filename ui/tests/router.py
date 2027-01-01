@@ -105,6 +105,9 @@ class Router:
         assert self.shell("uname -r") == "6.6.93"
         assert self.shell("uname -m") == fixtures.ARCH
         self.stage("bloom-port-watch.sh", Path(__file__).with_name("port-watch.sh").read_bytes())
+        self.watch_ports()
+
+    def watch_ports(self):
         self.shell("umask 077; sh /tmp/bloom-port-watch.sh watch </dev/null "
                    ">/tmp/bloom-ports 2>&1 & echo $! >/tmp/bloom-watch.pid")
 
@@ -227,9 +230,10 @@ exec /usr/sbin/nft "$@"
         self.stage("refresh-dns", b"""#!/bin/sh
 set -e
 helper=/usr/share/bloom/route-bin/killall
-instance() { ubus call service list '{"name":"dnsmasq"}' | grep -F '"pid"'; }
+instance() { ubus call service list '{"name":"dnsmasq"}' | jsonfilter -e '@.dnsmasq.instances[*].pid'; }
 before=$(instance)
-$helper -0 dnsmasq
+# Short-lived helpers also have the name dnsmasq. Check the managed PID.
+kill -0 "$before"
 echo '198.51.100.27 refresh.test' >/tmp/hosts/refresh
 $helper -HUP dnsmasq
 for n in $(seq 1 10); do
@@ -249,6 +253,8 @@ for n in $(seq 1 10); do
     sleep 1
 done
 test "$(cat /proc/$job/comm)" = dnsmasq
+# The locked start script is now a stable target for the unmodified command.
+$helper -0 dnsmasq
 # ubus reports "Not found" (4) while the service has no instances.
 $helper -HUP dnsmasq || test "$?" -eq 4
 flock -u 9
@@ -602,7 +608,7 @@ def exercise(router, current):
     print("Uninstall preserved settings and removed service and interception rules")
 
 
-def main(startup=False, stress=0, outage=0):
+def main(startup=False, stress=0, outage=0, conflict=False):
     fixtures.stage(router=True, offline=True)
     version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d\.\d\.\d", version) and version > fixtures.PREVIOUS
@@ -621,6 +627,10 @@ def main(startup=False, stress=0, outage=0):
                 from startup import exercise_startup
                 exercise_startup(router, version)
                 result = f"startup {version}"
+            elif conflict:
+                from conflict import exercise_conflict
+                exercise_conflict(router, version)
+                result = f"port conflict {version}"
             else:
                 exercise(router, version)
                 result = f"{fixtures.PREVIOUS} -> {version}"
@@ -640,6 +650,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(allow_abbrev=False)
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--startup", action="store_true")
+    mode.add_argument("--port-conflict", action="store_true")
     mode.add_argument("--stress", type=int, metavar="SECONDS")
     cli.add_argument("--outage", type=int, default=0, metavar="SECONDS")
     args = cli.parse_args()
@@ -647,4 +658,4 @@ if __name__ == "__main__":
         cli.error("--outage requires --stress")
     if args.stress is not None and not 0 < args.outage < args.stress <= 28800:
         cli.error("specify 0 < --outage < --stress <= 28800 seconds")
-    main(args.startup, args.stress or 0, args.outage)
+    main(args.startup, args.stress or 0, args.outage, args.port_conflict)

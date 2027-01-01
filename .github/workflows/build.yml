@@ -233,6 +233,10 @@ jobs:
         if: needs.build.outputs.full == 'true'
         timeout-minutes: 20
         run: sh ui/tests/router.sh --startup
+      - name: Recover from a temporary loopback conflict without direct LAN traffic
+        if: needs.build.outputs.full == 'true' && matrix.arch == 'x86_64'
+        timeout-minutes: 10
+        run: sh ui/tests/router.sh --port-conflict
 
   publish:
     name: Publish stable fork release
