@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,7 +23,11 @@ type manager struct {
 	port     int
 	checkURL string
 	systemCA bool
-	selected *profile
+	book     catalog
+	gate     gateway
+	store    func(catalog) error
+	feedLock sync.Mutex
+	fetch    func(context.Context, string) (string, string)
 	child    *process
 	failure  string
 	closed   bool
@@ -35,14 +40,19 @@ type process struct {
 }
 
 type status struct {
-	Profile    *endpoint `json:"profile"`
-	Engine     bool      `json:"engine"`
-	Proxy      string    `json:"proxy"`
-	Running    bool      `json:"running"`
-	Uptime     int64     `json:"uptime"`
-	Failure    string    `json:"failure,omitempty"`
-	ProbeHost  string    `json:"probeHost,omitempty"`
-	Diagnostic string    `json:"diagnostic,omitempty"`
+	Profile    *endpoint      `json:"profile"`
+	Servers    []endpoint     `json:"servers"`
+	Sources    []sourceInfo   `json:"sources"`
+	Changed    *change        `json:"changed,omitempty"`
+	Gateway    *gatewayStatus `json:"gateway,omitempty"`
+	Persistent bool           `json:"persistent"`
+	Engine     bool           `json:"engine"`
+	Proxy      string         `json:"proxy"`
+	Running    bool           `json:"running"`
+	Uptime     int64          `json:"uptime"`
+	Failure    string         `json:"failure,omitempty"`
+	ProbeHost  string         `json:"probeHost,omitempty"`
+	Diagnostic string         `json:"diagnostic,omitempty"`
 }
 
 func local(port int) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) }
@@ -79,9 +89,10 @@ func (m *manager) refresh() {
 func (m *manager) state() status {
 	m.refresh()
 	s := status{Engine: m.binary != "", Proxy: local(m.port), Running: m.child != nil, Failure: m.failure}
-	if m.selected != nil {
-		v := m.selected.endpoint
-		s.Profile = &v
+	m.book.public(&s)
+	s.Persistent = m.store != nil
+	if m.gate != nil {
+		s.Gateway = m.gate.status()
 	}
 	if m.child != nil {
 		s.Uptime = int64(time.Since(m.child.since) / time.Second)
@@ -108,14 +119,18 @@ func (m *manager) shutdown() {
 	defer m.mu.Unlock()
 	m.closed = true
 	m.stop()
-	m.selected = nil
+	if m.gate != nil && m.gate.disable() != nil {
+		log.Print("LAN firewall cleanup failed. Check Bloom rules before restarting.")
+	}
+	m.book = catalog{}
 }
 
 func (m *manager) start(ctx context.Context) string {
 	if m.child != nil {
 		return ""
 	}
-	if m.selected == nil {
+	selected := m.book.server(m.book.active)
+	if selected == nil {
 		return "no_profile"
 	}
 	if m.binary == "" {
@@ -125,7 +140,20 @@ func (m *manager) start(ctx context.Context) string {
 	if err != nil {
 		return "busy_port"
 	}
-	data, err := m.selected.config(m.port, m.systemCA)
+	var extra []object
+	if m.gate != nil {
+		if err := m.gate.enable(ctx); err != nil {
+			probe.Close()
+			if m.gate.status().Pending {
+				return "cleanup_failed"
+			}
+			return "route_failed"
+		}
+		// Once the rules are live, even an unsuccessful Xray launch must
+		// keep them until an explicit disconnect or a normal shutdown.
+		extra = m.gate.inbounds()
+	}
+	data, err := selected.config(m.port, m.systemCA, extra...)
 	probe.Close()
 	if err != nil {
 		return "engine_failed"
@@ -218,40 +246,100 @@ func validProbe(raw string) bool {
 	return err == nil && port > 0 && port <= 65535
 }
 
+func (m *manager) commit(ctx context.Context, next catalog) string {
+	prev := m.book
+	switching := m.child != nil && prev.active != next.active
+	m.book = next
+	var code string
+	if switching {
+		// Keep the same LAN firewall in place for the entire handover.
+		m.stop()
+		code = m.start(ctx)
+		if code == "" && m.checkURL != "" {
+			_, code = m.diagnose(ctx)
+		}
+	}
+	if code == "" && m.store != nil && m.store(next) != nil {
+		code = "storage_failed"
+	}
+	if code != "" {
+		m.book = prev
+		if switching {
+			m.stop()
+			if cause := m.start(context.Background()); cause != "" {
+				m.failure = cause
+				return "restore_failed"
+			}
+			return "switch_failed"
+		}
+		return code
+	}
+	m.failure = ""
+	return ""
+}
+
 func (m *manager) action(ctx context.Context, action, link string) (status, string) {
+	return m.execute(ctx, action, command{Link: link})
+}
+
+func (m *manager) execute(ctx context.Context, action string, cmd command) (status, string) {
+	var items []*profile
+	var code, outcome string
+	var delta change
+	switch action {
+	case "profile", "replace":
+		p, err := parseLink(cmd.Link)
+		if err != "" {
+			return status{}, err
+		}
+		items = []*profile{p}
+	case "import", "subscribe", "refresh":
+		content := cmd.Link
+		if action != "import" {
+			if !m.feedLock.TryLock() {
+				return status{}, "feed_busy"
+			}
+			defer m.feedLock.Unlock()
+			content, code = m.download(ctx, action, &cmd)
+			if code != "" {
+				return status{}, code
+			}
+		}
+		items, delta.Skipped, code = parseFeed(content)
+		if code != "" {
+			return status{}, code
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || ctx.Err() != nil {
 		return status{}, "cancelled"
 	}
 	m.refresh()
-	var outcome, code string
 	switch action {
-	case "profile", "clear":
-		if m.child != nil {
-			return m.state(), "running"
-		}
-		var p *profile
-		if action == "profile" {
-			p, code = parseLink(link)
-			if code != "" {
-				return m.state(), code
-			}
-		}
-		m.selected = p
-		m.failure = ""
 	case "connect":
 		code = m.start(ctx)
 		m.failure = code
 	case "disconnect":
 		m.stop()
+		if m.gate != nil && m.gate.disable() != nil {
+			code = "cleanup_failed"
+			m.failure = code
+		}
 	case "diagnose":
 		outcome, code = m.diagnose(ctx)
 	case "state":
 	default:
-		return status{}, "unknown"
+		next := m.book.clone()
+		code = next.update(action, cmd, items, m.child != nil, &delta)
+		if code == "" {
+			code = m.commit(ctx, next)
+		}
 	}
 	s := m.state()
 	s.Diagnostic = outcome
+	if items != nil {
+		s.Changed = &delta
+	}
 	return s, code
 }

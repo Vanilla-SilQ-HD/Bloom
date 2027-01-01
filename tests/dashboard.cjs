@@ -56,6 +56,12 @@ async function exercise(url, key, shots) {
     await p.locator('#login button').click();
     await get('link').waitFor();
     await layout('empty');
+    await click('subscription');
+    await get('link').fill('https://127.0.0.1:8080/private-url');
+    await click('save');
+    await p.getByText('Нужен публичный HTTPS-адрес', { exact: false }).waitFor();
+    assert.equal(await get('link').inputValue(), '');
+    await click('single');
     const id = randomUUID();
     const link =
       'vless://' +
@@ -67,8 +73,36 @@ async function exercise(url, key, shots) {
     await get('link').fill(link);
     await p.locator('#import .submit').click();
     await get('saved').waitFor();
+    await click('addServer');
+    await click('list');
+    const reality =
+      'vless://' +
+      id +
+      '@edge.test:443?security=reality&sni=site.test&sid=04aa&fp=chrome&flow=xtls-rprx-vision&pbk=KQpbt6A1Zguxnq6a-7FaSE7VnBX-1H4_ubEKtsneH1w#Helsinki%20%2F%2002';
+    const third = link
+      .replace('127.0.0.1:28443', 'relay.test:8443')
+      .replace('Greenhouse%20%2F%2001', 'Amsterdam%20%2F%2003');
+    await get('bulk').fill([reality, third, link, 'ss://unsupported'].join('\n'));
+    await click('save');
+    await p.getByText('Добавлено — 2. Пропущено — 2.', { exact: true }).waitFor();
+    assert.equal(await get('bulk').inputValue(), '');
+    assert.equal(await get('name').textContent(), 'Helsinki / 02');
+    await get('search').fill('missing.test');
+    await get('noMatch').waitFor();
+    await get('search').fill('relay');
+    assert.equal(await p.locator('#serverList .entry').count(), 1);
+    await get('search').fill('');
     await click('powerBtn');
     await p.getByText('Прокси готов', { exact: true }).waitFor();
+    const selectServer = async (name) => {
+      await p.locator('#serverList .entry').filter({ hasText: name }).locator('.choose').click();
+      await get('name').filter({ hasText: name }).waitFor();
+    };
+    await selectServer('Greenhouse');
+    await selectServer('Helsinki');
+    await p.reload();
+    await p.getByText('Прокси готов', { exact: true }).waitFor();
+    assert.equal(await p.locator('#serverList .entry').count(), 3);
     await layout('desktop-ru');
     await click('checkBtn');
     await p.getByText('SOCKS5 отвечает.', { exact: false }).waitFor();
@@ -85,7 +119,28 @@ async function exercise(url, key, shots) {
     await get('edit').waitFor();
     await click('edit');
     await click('cancel');
+    await click('edit');
+    await get('link').fill(reality.replace('Helsinki', 'Turku'));
+    await click('save');
+    await get('name').filter({ hasText: 'Turku' }).waitFor();
     await click('clear');
+    await click('dismiss');
+    assert.equal(await p.locator('#serverList .entry').count(), 3);
+    for (let n = 3; n > 0; n--) {
+      await click('clear');
+      await click('proceed');
+      await p.waitForFunction(
+        (count) => document.querySelectorAll('#serverList .entry').length === count,
+        n - 1,
+      );
+    }
+    await get('link').waitFor();
+    await click('list');
+    await get('bulk').fill(Buffer.from(link).toString('base64'));
+    await click('save');
+    await get('saved').waitFor();
+    await click('clear');
+    await click('proceed');
     await get('link').waitFor();
     await click('logout');
     await get('key').waitFor();
@@ -99,7 +154,7 @@ async function exercise(url, key, shots) {
     assert(!secrets);
     assert.deepEqual(errors, []);
     console.log(
-      'Passed sign-in, profile import, real Xray, SOCKS5 handshake, RU/EN, three widths, disconnect and sign-out',
+      'Passed sign-in, feed policy, list and Base64 import, search, editing, TLS/REALITY switching, Xray, SOCKS5 handshake, RU/EN, three widths, cleanup and sign-out',
     );
   } finally {
     await b.close();

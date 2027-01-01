@@ -1,0 +1,553 @@
+"""Offline test. Run only inside a fresh unshare -Urn, including in CI."""
+
+import contextlib
+import http.client
+import http.server
+import json
+import os
+import signal
+import socket
+import socketserver
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+SITE = "198.51.100.42"
+DNS = "198.51.100.53"
+V6 = "2001:db8:2::1"
+CLIENT = "192.168.9.2"
+ROUTER = "192.168.9.1"
+PEER = "10.77.0.1"
+# An address classified as public, assigned only inside the isolated peer.
+# There is no physical or virtual connection to the host network.
+FEED = "11.200.200.201"
+APP = os.environ["BLOOM_TEST_APP"]
+XRAY = os.environ["BLOOM_TEST_XRAY"]
+TIMEOUT = 0.65
+QUERY = (
+    bytes.fromhex("b10001000001000000000000") + b"\x05bloom\x04test\x00\x00\x01\x00\x01"
+)
+
+
+def answer(host, source):
+    header = bytes.fromhex("b10081800001000100000000")
+    record = bytes.fromhex("c00c00010001000000050004")
+    # The answer identifies both the resolver and whether it saw the client directly.
+    code = 53 if host == source == DNS else 1 if host == ROUTER else 42
+    return header + QUERY[12:] + record + socket.inet_aton(f"192.0.2.{code}")
+
+
+def packet(data, tcp):
+    return len(data).to_bytes(2, "big") + data if tcp else data
+
+
+def receive(sock, tcp):
+    if not tcp:
+        return sock.recv(256)
+    size = int.from_bytes(sock.recv(2, socket.MSG_WAITALL), "big")
+    return sock.recv(min(size, 256), socket.MSG_WAITALL)
+
+
+def isolated():
+    ids = Path("/proc/self/uid_map").read_text().split()
+    if not __debug__ or len(ids) != 3 or ids[0] != "0" or ids[2] != "1":
+        raise RuntimeError("Run with unshare -Urn, without Python -O")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("Use a new, empty network namespace")
+
+
+def run(line):
+    return subprocess.check_output(line.split(), text=True, timeout=4)
+
+
+def emit(result):
+    print(json.dumps(result), flush=True)
+
+
+def exchange(proto, host, port):
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    kind = socket.SOCK_DGRAM if proto == "udp" else socket.SOCK_STREAM
+    try:
+        with socket.socket(family, kind) as s:
+            s.settimeout(TIMEOUT)
+            s.connect((host, port))
+            if port == 53:
+                tcp = proto == "tcp"
+                s.sendall(packet(QUERY, tcp))
+                reply = receive(s, tcp)
+                if not reply:
+                    return "blocked"
+                assert reply[:-4] == answer(DNS, DNS)[:-4]
+                return socket.inet_ntoa(reply[-4:])
+            s.sendall(b"bloom")
+            return s.recv(64).decode() or "blocked"
+    except OSError:
+        return "blocked"
+
+
+def client():
+    run(f"ip addr add {CLIENT}/24 dev eth0")
+    run("ip -6 addr add 2001:db8:1::2/64 dev eth0 nodad")
+    run(f"ip route add default via {ROUTER}")
+    run("ip -6 route add default via 2001:db8:1::1")
+    emit("ready")
+    for line in sys.stdin:
+        emit(exchange(*json.loads(line)))
+
+
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        if self.server.server_address[1] == 53:
+            tcp = not isinstance(self.request, tuple)
+            incoming = receive(self.request, True) if tcp else self.request[0]
+            if incoming == QUERY:
+                response = packet(
+                    answer(self.server.server_address[0], self.client_address[0]), tcp
+                )
+                if tcp:
+                    self.request.sendall(response)
+                else:
+                    self.request[1].sendto(response, self.client_address)
+            return
+        reply = f"{self.server.server_address[0]} {self.client_address[0]}".encode()
+        if isinstance(self.request, tuple):
+            if self.request[0] == b"bloom":
+                self.request[1].sendto(reply, self.client_address)
+        elif self.request.recv(5) == b"bloom":
+            self.request.sendall(reply)
+
+
+class IPv6(socketserver.ThreadingTCPServer):
+    address_family = socket.AF_INET6
+
+
+def serve(server):
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def echo(host, ports):
+    for port in ports:
+        for cls in (socketserver.ThreadingTCPServer, socketserver.ThreadingUDPServer):
+            serve(cls((host, port), Echo))
+
+
+class Web(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.path == "/check" and self.client_address[0] == SITE:
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == "/feed/private":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.server.feed.encode())
+        else:
+            self.send_error(404)
+
+
+def web(address, port, cert, key, feed="", target=False):
+    listener = http.server.ThreadingHTTPServer((address, port), Web)
+    listener.feed = feed
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    if target:
+        context.set_alpn_protocols(["h2", "http/1.1"])
+        # REALITY sends a number of probes that don't issue an HTTP request.
+        listener.handle_error = lambda *_: None
+    listener.socket = context.wrap_socket(
+        listener.socket, server_side=True, do_handshake_on_connect=False
+    )
+    serve(listener)
+
+
+def xray_inbound(port, user, security, settings):
+    return {
+        "listen": PEER,
+        "port": port,
+        "protocol": "vless",
+        "settings": {"users": [user], "decryption": "none"},
+        "streamSettings": {
+            "network": "raw",
+            "security": security,
+            security + "Settings": settings,
+        },
+    }
+
+
+@contextlib.contextmanager
+def process(args, **opts):
+    with subprocess.Popen(args, **opts) as p:
+        try:
+            yield p
+        finally:
+            p.terminate()
+            try:
+                p.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=2)
+                raise
+
+
+def provider(cert, key):
+    run(f"ip addr add {PEER}/24 dev eth0")
+    run(f"ip -6 addr add {V6}/64 dev eth0 nodad")
+    run("ip route add 192.168.9.0/24 via 10.77.0.2")
+    run("ip -6 route add 2001:db8:1::/64 via 2001:db8:2::2")
+    for host in (SITE, DNS, FEED):
+        run(f"ip addr add {host}/32 dev lo")
+    echo(SITE, [443, 8000, 53])
+    echo(DNS, [53])
+    serve(IPv6((V6, 8000), Echo))
+    web("127.0.0.1", 21443, cert, key, target=True)
+    web(SITE, 7443, cert, key)
+
+    ident = str(uuid.uuid4())
+    keys = subprocess.check_output([XRAY, "x25519"], text=True).splitlines()
+    private, public = [line.split(": ")[1] for line in keys[:2]]
+    tls = {"certificates": [{"certificateFile": cert, "keyFile": key}]}
+    reality = {
+        "target": "127.0.0.1:21443",
+        "privateKey": private,
+        "shortIds": ["23aa"],
+        "serverNames": ["example.com"],
+    }
+    config = {
+        "log": {"loglevel": "none"},
+        "inbounds": [
+            xray_inbound(8443, {"id": ident}, "tls", tls),
+            xray_inbound(
+                8444, {"id": ident, "flow": "xtls-rprx-vision"}, "reality", reality
+            ),
+        ],
+        "outbounds": [
+            {
+                "protocol": "freedom",
+                "settings": {
+                    "firewall": [
+                        {"action": "allow", "ip": [SITE + "/32", DNS + "/32"]},
+                        {"action": "block"},
+                    ]
+                },
+            }
+        ],
+    }
+    feed = (
+        f"vless://{ident}@{PEER}:8443?security=tls&sni=example.com#Lab-TLS\n"
+        f"vless://{ident}@{PEER}:8444?security=reality&sni=example.com"
+        f"&flow=xtls-rprx-vision-udp443&pbk={public}&sid=23aa#Lab-REALITY\n"
+        f"vless://{ident}@{PEER}:8443?security=tls&sni=wrong.test#Bad-TLS\n"
+    )
+    web(FEED, 7443, cert, key, feed)
+    with process(
+        [XRAY, "run", "-format", "json", "-c", "stdin:"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        text=True,
+    ) as xray:
+        xray.stdin.write(json.dumps(config))
+        xray.stdin.close()
+        emit("ready")
+        sys.stdin.read()
+
+
+@contextlib.contextmanager
+def node(interface, mode, *args):
+    with subprocess.Popen(
+        ["unshare", "-n", sys.executable, "-Bu", __file__, mode, *map(str, args)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as p:
+
+        def send(value):
+            p.stdin.write(json.dumps(value) + "\n")
+            p.stdin.flush()
+            return json.loads(p.stdout.readline())
+
+        try:
+            assert json.loads(p.stdout.readline()) == "isolated"
+            run(f"ip link add {interface} type veth peer name eth0 netns {p.pid}")
+            run(f"ip link set {interface} up")
+            assert send("configure") == "ready"
+            yield send
+        finally:
+            p.stdin.close()
+            try:
+                p.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=2)
+                raise
+
+
+def api(p):
+    assert "127.0.0.1:8765" in p.stdout.readline()
+    key = p.stdout.readline().strip().split()[-1]
+    headers = {"Content-Type": "application/json", "Origin": "http://127.0.0.1:8765"}
+
+    def request(action, expected=200, **data):
+        c = http.client.HTTPConnection("127.0.0.1", 8765, timeout=20)
+        try:
+            post = action != "state"
+            c.request(
+                "POST" if post else "GET",
+                "/api/" + action,
+                json.dumps(data) if post else None,
+                headers,
+            )
+            reply = c.getresponse()
+            raw = reply.read().decode()
+            assert (
+                "/feed/private" not in raw and "vless://" not in raw and key not in raw
+            )
+            result = json.loads(raw)
+            assert reply.status == expected, (action, reply.status, result.get("error"))
+            return result
+        finally:
+            c.close()
+
+    headers["Authorization"] = "Bearer " + request("login", key=key)["session"]
+    return request
+
+
+def kill_proxy(pid):
+    children = set()
+    for path in Path(f"/proc/{pid}/task").glob("*/children"):
+        children.update(path.read_text().split())
+    assert len(children) == 1
+    child = children.pop()
+    assert Path(f"/proc/{child}/exe").resolve() == Path(XRAY).resolve()
+    os.kill(int(child), signal.SIGKILL)
+
+
+def browser_test(cmd):
+    # Give Chromium an unprivileged user inside a second user namespace.
+    # The browser never receives the Xray key or the API session via argv.
+    args = [
+        "unshare",
+        "-U",
+        "--map-user",
+        "1000",
+        "--map-group",
+        "1000",
+        os.environ.get("NODE_EXE", "node"),
+        str(Path(__file__).with_name("lan-dashboard.cjs")),
+    ]
+    with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
+        assert "127.0.0.1:8765" in bloom.stdout.readline()
+        key = bloom.stdout.readline().strip().split()[-1]
+        with process(
+            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        ) as browser:
+            browser.stdin.write(
+                json.dumps({"key": key, "feed": f"https://{FEED}:7443/feed/private"})
+                + "\n"
+            )
+            browser.stdin.flush()
+            assert browser.stdout.readline().strip() == "crash"
+            kill_proxy(bloom.pid)
+            browser.stdin.write("stopped\n")
+            browser.stdin.close()
+            assert browser.stdout.readline().strip() == "passed"
+            assert browser.wait(timeout=6) == 0
+    print(
+        "LAN browser, subscriptions, manual refresh and guard controls OK", flush=True
+    )
+
+
+def exercise(backend, folder):
+    cert = str(folder / "cert.pem")
+    key = str(folder / "key.pem")
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-x509",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=example.com",
+            "-addext",
+            f"subjectAltName=DNS:example.com,IP:{SITE},IP:{FEED}",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    os.environ["SSL_CERT_FILE"] = cert
+    os.environ["XTABLES_LOCKFILE"] = str(folder / "xtables.lock")
+    Path("/proc/sys/net/ipv4/ip_forward").write_text("1")
+    Path("/proc/sys/net/ipv6/conf/all/forwarding").write_text("1")
+    with node("lan0", "client") as ask, node("wan0", "provider", cert, key):
+        run(f"ip addr add {ROUTER}/24 dev lan0")
+        run("ip -6 addr add 2001:db8:1::1/64 dev lan0 nodad")
+        run("ip addr add 10.77.0.2/24 dev wan0")
+        run("ip -6 addr add 2001:db8:2::2/64 dev wan0 nodad")
+        run(f"ip route add default via {PEER}")
+        run("ip -4 rule add pref 20123 fwmark 0x1234 lookup 22222")
+        echo(ROUTER, [53, 8080])
+        before = run("ip -4 rule show")
+        cmd = [
+            APP,
+            "-xray",
+            XRAY,
+            "-lan",
+            "lan0",
+            "-dns",
+            DNS,
+            "-firewall",
+            backend,
+            "-system-ca",
+            "-state",
+            str(folder / "data"),
+            "-probe-url",
+            f"https://{SITE}:7443/check",
+        ]
+
+        def check(proto, host, port, want):
+            result = ask([proto, host, port])
+            assert result == want, (backend, proto, host, port, result, want)
+
+        def direct():
+            check("tcp", SITE, 8000, f"{SITE} {CLIENT}")
+            check("udp", ROUTER, 53, "192.0.2.1")
+            check("udp", SITE, 53, "192.0.2.42")
+            check("tcp", V6, 8000, f"{V6} 2001:db8:1::2")
+
+        def tunnel():
+            assert request("diagnose")["diagnostic"] == "https"
+            check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
+            for proto in ("tcp", "udp"):
+                check(proto, SITE, 8000, f"{SITE} {SITE}")
+                for dest in (SITE, ROUTER):
+                    check(proto, dest, 53, "192.0.2.53")
+            check("udp", SITE, 443, f"{SITE} {SITE}")
+
+        # Duplicate address detection for the automatic link-local address
+        # can delay the first neighbor advertisement on a fresh veth.
+        for _ in range(5):
+            if ask(["tcp", V6, 8000]) != "blocked":
+                break
+        direct()
+        print(backend, "baseline and local services OK", flush=True)
+        with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom)
+            s = request("subscribe", link=f"https://{FEED}:7443/feed/private")
+            assert len(s["servers"]) == 3 and s["persistent"]
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
+                busy.bind((ROUTER, 19453))
+                assert request("connect", 409)["error"] == "route_failed"
+                assert not request("state")["gateway"]["guarded"]
+                assert before == run("ip -4 rule show")
+            run("ip -4 rule add pref 10561 fwmark 0x8888 lookup 22222")
+            try:
+                conflicting = run("ip -4 rule show")
+                assert request("connect", 409)["error"] == "route_failed"
+                assert conflicting == run("ip -4 rule show")
+            finally:
+                run("ip -4 rule del pref 10561 fwmark 0x8888 lookup 22222")
+            assert request("connect")["gateway"]["guarded"]
+            tunnel()
+            check("tcp", V6, 8000, "blocked")
+            print(
+                backend, "TLS, HTTPS feed, LAN TCP/UDP, DNS, IPv6 guard OK", flush=True
+            )
+            selected = s["servers"][1]["key"]
+            assert request("select", id=selected)["profile"]["security"] == "reality"
+            assert (
+                request("refresh", id=s["sources"][0]["key"])["profile"]["key"]
+                == selected
+            )
+            tunnel()
+            print(backend, "REALITY Vision and UDP/443 OK", flush=True)
+            assert (
+                request("select", 409, id=s["servers"][2]["key"])["error"]
+                == "switch_failed"
+            )
+            assert request("state")["profile"]["key"] == selected
+            tunnel()
+            kill_proxy(bloom.pid)
+            for _ in range(50):
+                if not request("state")["running"]:
+                    break
+                time.sleep(0.02)
+            s = request("state")
+            assert not s["running"] and s["gateway"]["guarded"]
+            for proto, dst, port in [
+                ("tcp", SITE, 8000),
+                ("udp", SITE, 443),
+                ("udp", ROUTER, 53),
+            ]:
+                check(proto, dst, port, "blocked")
+            check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
+            print(backend, "switch rollback and crash guard OK", flush=True)
+            assert request("connect")["running"]
+            tunnel()
+            assert not request("disconnect")["gateway"]["guarded"]
+            direct()
+        with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom)
+            restored = request("state")
+            assert not restored["running"] and restored["profile"]["key"] == selected
+            assert request("connect")["running"]
+            tunnel()
+        broken = cmd.copy()
+        broken[broken.index("-xray") + 1] = "/bin/false"
+        with process(broken, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom)
+            assert request("connect", 409)["error"] == "engine_failed"
+            assert request("state")["gateway"]["guarded"]
+            check("udp", ROUTER, 53, "blocked")
+            check("tcp", SITE, 8000, "blocked")
+            assert not request("disconnect")["gateway"]["guarded"]
+        print(backend, "port and route conflicts, failed launch guard OK", flush=True)
+        if os.environ.get("BLOOM_LAN_UI") == "1":
+            cmd[cmd.index("-state") + 1] = str(folder / "ui")
+            browser_test(cmd)
+        direct()
+        assert before == run("ip -4 rule show")
+        assert "20971" not in run("ip -4 route show table all")
+        if backend == "nft":
+            assert "bloom_next" not in run("nft list tables")
+        else:
+            for cmd in (
+                "iptables -S",
+                "ip6tables -S",
+                "iptables -t mangle -S",
+                "iptables -t nat -S",
+            ):
+                assert "bloom_next" not in run(cmd).lower()
+        print(backend, "restart, disconnect and SIGTERM cleanup OK", flush=True)
+
+
+if __name__ == "__main__":
+    isolated()
+    run("ip link set lo up")
+    mode = sys.argv[1]
+    if mode in {"client", "provider"}:
+        emit("isolated")
+        assert json.loads(sys.stdin.readline()) == "configure"
+        run("ip link set eth0 up")
+        if mode == "client":
+            client()
+        else:
+            provider(*sys.argv[2:])
+    elif mode in {"nft", "iptables"}:
+        with tempfile.TemporaryDirectory() as workdir:
+            exercise(mode, Path(workdir))
+    else:
+        raise SystemExit("Expected nft or iptables")

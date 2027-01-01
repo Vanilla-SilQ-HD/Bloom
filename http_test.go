@@ -16,7 +16,7 @@ func TestLinkPolicy(t *testing.T) {
 		{"security=tls", "security=none"}, {"security=tls", "security=tls&security=none"},
 		{"type=tcp", "type=ws"}, {"type=tcp", "type=tcp&allowInsecure=1"},
 		{"encryption=none", "encryption=other"}, {"type=tcp", "type=tcp&sni=bad%2Fname"},
-		{"type=tcp", "type=tcp&flow=xtls-rprx-vision"}, {testID, "not-a-uuid"}, {testID, testID + ":password"},
+		{"type=tcp", "type=tcp&flow=unsupported"}, {testID, "not-a-uuid"}, {testID, testID + ":password"},
 		{"Paris", "%00bad"}, {"443?", "65536?"}, {"443?", "0?"}, {"vless:", "https:"},
 		{"type=tcp", "type=tcp&sni=%ZZ"}, {"gateway.test", "."}, {"443?", "443/path?"},
 	} {
@@ -102,6 +102,10 @@ func TestDashboard(t *testing.T) {
 	request("POST", "/api/login", "{}", 400, "Origin", "")
 	request("POST", "/api/login", "{}", 400, "Content-Type", "text/plain")
 	request("POST", "/api/login", "{}{}", 400)
+	request("POST", "/api/login", "null", 400)
+	for _, action := range []string{"subscribe", "import", "select", "replace", "remove", "unsubscribe", "refresh"} {
+		request("POST", "/api/"+action, "{}", 401)
+	}
 	request("POST", "/api/login", `{"key":"`+strings.Repeat("X", 8300)+`"}`, 400)
 	login := func() string {
 		raw := request("POST", "/api/login", `{"key":"`+d.access+`"}`, 200)

@@ -38,7 +38,8 @@ func TestOccupiedPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	m := manager{port: l.Addr().(*net.TCPAddr).Port, binary: "unused", selected: &profile{}}
+	m := manager{port: l.Addr().(*net.TCPAddr).Port, binary: "unused"}
+	m.book = catalog{active: "test", servers: []*profile{{endpoint: endpoint{Key: "test"}}}}
 	if s, code := m.action(t.Context(), "connect", ""); code != "busy_port" || s.Running {
 		t.Fatalf("port conflict: %s", code)
 	}

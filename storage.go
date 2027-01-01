@@ -1,0 +1,162 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+)
+
+const maxState = 8 << 20
+
+type diskServer struct {
+	Key    string `json:"key"`
+	Source string `json:"source,omitempty"`
+	Link   string `json:"link"`
+}
+type diskSource struct {
+	Key     string `json:"key"`
+	URL     string `json:"url"`
+	Updated int64  `json:"updated"`
+	Skipped int    `json:"skipped"`
+}
+type diskCatalog struct {
+	Format  int          `json:"format"`
+	Active  string       `json:"active"`
+	Servers []diskServer `json:"servers"`
+	Sources []diskSource `json:"sources"`
+}
+
+var (
+	errState  = errors.New("invalid or inaccessible private Bloom catalog")
+	keyFormat = regexp.MustCompile(`^[a-zA-Z0-9_-]{32}$`)
+)
+
+func (data diskCatalog) restore() (catalog, error) {
+	var c catalog
+	if data.Format != 1 || len(data.Servers) > maxServers || len(data.Sources) > maxSources {
+		return c, errState
+	}
+	used := map[string]bool{}
+	valid := func(id string) bool {
+		if !keyFormat.MatchString(id) || used[id] {
+			return false
+		}
+		used[id] = true
+		return true
+	}
+	for _, raw := range data.Sources {
+		u, ok := feedURL(raw.URL)
+		if !valid(raw.Key) || !ok || raw.Skipped < 0 || raw.Updated < 0 {
+			return catalog{}, errState
+		}
+		c.sources = append(c.sources, subscription{sourceInfo: sourceInfo{Key: raw.Key, Host: u.Hostname(), Skipped: raw.Skipped, Updated: raw.Updated}, url: raw.URL})
+	}
+	for _, raw := range data.Servers {
+		p, code := parseLink(raw.Link)
+		if !valid(raw.Key) || code != "" {
+			return catalog{}, errState
+		}
+		if raw.Source != "" {
+			src := c.source(raw.Source)
+			if src == nil {
+				return catalog{}, errState
+			}
+			src.Count++
+		}
+		p.Key, p.Source = raw.Key, raw.Source
+		c.servers = append(c.servers, p)
+	}
+	for _, s := range c.sources {
+		if s.Count == 0 {
+			return catalog{}, errState
+		}
+	}
+	if (data.Active != "" || len(c.servers) > 0) && c.server(data.Active) == nil {
+		return catalog{}, errState
+	}
+	c.active = data.Active
+	return c, nil
+}
+
+// The state directory is private to one instance. This file contains complete
+// credentials. Never write into a shared directory or silently repair its mode.
+func privatePath(path string, dir bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if dir != info.IsDir() || (!dir && !info.Mode().IsRegular()) || !ownedByService(info) || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return errState
+	}
+	return nil
+}
+func (m *manager) openState(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return errState
+	}
+	dir = filepath.Clean(dir)
+	if os.MkdirAll(dir, 0700) != nil || privatePath(dir, true) != nil {
+		return errState
+	}
+	path := filepath.Join(dir, "catalog.json")
+	if err := privatePath(path, false); err == nil {
+		f, e := os.Open(path)
+		if e != nil {
+			return errState
+		}
+		content, e := io.ReadAll(io.LimitReader(f, maxState+1))
+		f.Close()
+		if e != nil || len(content) > maxState {
+			return errState
+		}
+		decoder := json.NewDecoder(bytes.NewReader(content))
+		decoder.DisallowUnknownFields()
+		var d diskCatalog
+		if decoder.Decode(&d) != nil || decoder.Decode(new(any)) != io.EOF {
+			return errState
+		}
+		c, e := d.restore()
+		if e != nil {
+			return errState
+		}
+		m.book = c
+	} else if !os.IsNotExist(err) {
+		return errState
+	}
+	m.store = func(c catalog) error {
+		if privatePath(dir, true) != nil {
+			return errState
+		}
+		if err := privatePath(path, false); err != nil && !os.IsNotExist(err) {
+			return errState
+		}
+		data := diskCatalog{Format: 1, Active: c.active}
+		for _, p := range c.servers {
+			data.Servers = append(data.Servers, diskServer{p.Key, p.Source, p.link})
+		}
+		for _, s := range c.sources {
+			data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
+		}
+		f, err := os.CreateTemp(dir, ".catalog-*")
+		if err != nil {
+			return errState
+		}
+		defer os.Remove(f.Name())
+		enc := json.NewEncoder(f)
+		enc.SetEscapeHTML(false)
+		err = enc.Encode(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
+			return errState
+		}
+		return nil
+	}
+	return nil
+}

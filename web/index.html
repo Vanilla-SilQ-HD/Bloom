@@ -27,6 +27,14 @@
         <path d="m12 11 8-8 2 2m-5 1 2 2" />
       </symbol>
       <symbol id="icon-wave" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></symbol>
+      <symbol id="icon-list" viewBox="0 0 24 24">
+        <path d="M8 5h12M8 12h12M8 19h12M3 5h.2M3 12h.2M3 19h.2" />
+      </symbol>
+      <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M5 6l1 14h12l1-14M9 6V3h6v3m-5 4v6m4-6v6" />
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-2 7" /></symbol>
       <symbol id="icon-copy" viewBox="0 0 24 24">
         <rect x="8" y="8" width="12" height="13" rx="2" />
         <path d="M15 5V3H4v12h1" />
@@ -72,6 +80,7 @@
             <button class="primary" id="powerBtn" hidden>
               <svg><use href="#icon-power" /></svg><span></span>
             </button>
+            <button id="releaseGuard" data-i="releaseGuard" hidden></button>
           </div>
           <div class="facts" id="facts" hidden>
             <div>
@@ -83,7 +92,7 @@
             <div><small data-i="uptime"></small><bdi id="uptime">–</bdi></div>
           </div>
           <div class="caption" id="welcome">
-            <span>VLESS</span><em></em><span>TCP</span><em></em><span>TLS</span>
+            <span>VLESS</span><em></em><span>TLS</span><em></em><span>REALITY</span>
           </div>
         </section>
         <section class="card" id="loginCard">
@@ -103,7 +112,7 @@
         <section class="card" id="profileCard" hidden>
           <div class="split">
             <h2>
-              <svg><use href="#icon-server" /></svg><span data-i="profile"></span>
+              <svg><use href="#icon-server" /></svg><span id="profileTitle"></span>
             </h2>
             <button class="quiet" id="edit" data-i="edit" hidden></button>
           </div>
@@ -115,19 +124,25 @@
                 <dd id="serverAddr"></dd>
               </div>
               <div>
-                <dt>TLS · SNI</dt>
+                <dt>SNI</dt>
                 <dd id="sni"></dd>
               </div>
               <div>
                 <dt data-i="protocol"></dt>
-                <dd>VLESS · TCP</dd>
+                <dd id="protocol"></dd>
               </div>
             </dl>
             <button id="clear" class="quiet" data-i="clear"></button>
+            <small id="sourceName" hidden></small>
           </div>
           <form id="import">
-            <p data-i="importHint"></p>
-            <label for="link" data-i="link"></label>
+            <div class="langs choices" id="choices">
+              <button type="button" id="single" data-i="single"></button>
+              <button type="button" id="list" data-i="list"></button>
+              <button type="button" id="subscription" data-i="subscription"></button>
+            </div>
+            <p id="importHint"></p>
+            <label for="link" id="linkLabel"></label>
             <input
               type="password"
               id="link"
@@ -137,17 +152,48 @@
               autocomplete="off"
               spellcheck="false"
             />
+            <textarea
+              id="bulk"
+              rows="3"
+              maxlength="524288"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="vless://…&#10;vless://…"
+              hidden
+              disabled
+            ></textarea>
             <div class="row">
-              <button class="submit" type="submit" data-i="save"></button
+              <button class="submit" type="submit" id="save"></button
               ><button type="button" class="quiet" id="cancel" data-i="cancel" hidden></button>
             </div>
           </form>
           <small class="note"
-            ><svg><use href="#icon-lock" /></svg><span data-i="memory"></span
+            ><svg><use href="#icon-lock" /></svg><span id="storage"></span
           ></small>
         </section>
       </div>
       <div id="notice" role="status" aria-live="polite" hidden></div>
+      <section id="library" class="diagnostics" hidden>
+        <div class="split">
+          <h2>
+            <svg><use href="#icon-list" /></svg><span data-i="servers"></span><span id="total"></span>
+          </h2>
+          <button class="outline" id="addServer">
+            <svg><use href="#icon-add" /></svg><span data-i="addServer"></span>
+          </button>
+        </div>
+        <div class="filters" id="filters">
+          <input id="search" type="search" autocomplete="off" spellcheck="false" maxlength="128" />
+          <select id="filter"></select>
+        </div>
+        <div id="serverList"></div>
+        <p id="noMatch" data-i="noMatch" hidden></p>
+        <div id="feeds" hidden>
+          <h3 data-i="feeds"></h3>
+          <div id="sourceList"></div>
+        </div>
+      </section>
       <section class="diagnostics" hidden id="diagnostics">
         <div class="split">
           <h2>
@@ -161,8 +207,17 @@
           <div><small data-i="path"></small><strong id="result"></strong></div>
         </div>
         <p id="why"></p>
+        <p id="routing" hidden></p>
       </section>
     </main>
-    <footer class="wrap"><span data-i="local"></span><span>Bloom · next</span></footer>
+    <footer class="wrap"><span id="local"></span><span>Bloom · next</span></footer>
+    <dialog id="confirm" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="row">
+        <button id="dismiss" class="outline" data-i="cancel" autofocus></button>
+        <button id="proceed" class="outline"></button>
+      </div>
+    </dialog>
   </body>
 </html>

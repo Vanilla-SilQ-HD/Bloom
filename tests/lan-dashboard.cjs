@@ -1,0 +1,99 @@
+// Optional extension of lan.py. The app, provider and browser share only the lab network.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { createInterface } = require('node:readline');
+const { chromium } = require('playwright-core');
+
+async function run() {
+  const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const { key, feed } = JSON.parse((await input.next()).value);
+  const origin = 'http://127.0.0.1:8765';
+  const b = await chromium.launch({
+    executablePath: process.env.BLOOM_TEST_BROWSER,
+    chromiumSandbox: true,
+    args: ['--disable-background-networking', '--no-first-run'],
+  });
+  try {
+    const p = await b.newPage({
+      locale: 'ru-RU',
+      viewport: { width: 1380, height: 890 },
+      reducedMotion: 'reduce',
+    });
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.name));
+    await p.route('**/*', (route) => {
+      if (new URL(route.request().url()).origin === origin) return route.continue();
+      errors.push('off-site request');
+      return route.abort();
+    });
+    const click = (id) => p.locator('#' + id).click();
+    const wait = (txt) => p.getByText(txt, { exact: false }).first().waitFor();
+    const shot = async (label) => {
+      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'layout ' + label);
+      if (process.env.BLOOM_TEST_SHOTS)
+        await p.screenshot({
+          path: path.join(process.env.BLOOM_TEST_SHOTS, label + '.png'),
+          fullPage: true,
+        });
+    };
+    p.setDefaultTimeout(10500);
+    await p.goto(origin);
+    await p.locator('#key').fill(key);
+    await p.locator('#login button').click();
+    await click('subscription');
+    await p.locator('#link').fill(feed);
+    await click('save');
+    await wait('Добавлено — 3');
+    await p.locator('#filter').selectOption('manual');
+    await p.locator('#noMatch').waitFor();
+    await p.locator('#filter').selectOption({ index: 2 });
+    assert.equal(await p.locator('#serverList .entry').count(), 3);
+    assert(
+      await p.evaluate(
+        ([key, feed]) =>
+          ![document.body.textContent, JSON.stringify(sessionStorage), JSON.stringify(localStorage)].some(
+            (x) =>
+              x.includes(key) || x.includes(feed) || x.includes('/feed/private') || x.includes('&pbk='),
+          ),
+        [key, feed],
+      ),
+    );
+    await click('powerBtn');
+    await wait('Маршруты активны');
+    await p.locator('#sourceList .choose').click();
+    await wait('Подписка обновлена.');
+    await p.locator('#serverList .entry').filter({ hasText: 'Lab-REALITY' }).locator('.choose').click();
+    await p.locator('#name').filter({ hasText: 'Lab-REALITY' }).waitFor();
+    await click('checkBtn');
+    await wait('Получен ответ по HTTPS');
+    assert(await p.locator('#sourceList .trash').isDisabled());
+    await shot('lan-ru');
+    await click('en');
+    await shot('lan-en');
+    await p.setViewportSize({ width: 320, height: 780 });
+    await shot('lan-en-small');
+    console.log('crash');
+    assert.equal((await input.next()).value, 'stopped');
+    await p.reload();
+    await wait('Forwarding blocked');
+    await shot('lan-guard');
+    await click('releaseGuard');
+    await click('dismiss');
+    await click('releaseGuard');
+    await click('proceed');
+    await wait('Routing off');
+    await p.locator('#sourceList .trash').click();
+    await click('proceed');
+    await p.locator('#link').waitFor();
+    await click('logout');
+    await p.locator('#key').waitFor();
+    assert.deepEqual(errors, []);
+    console.log('passed');
+  } finally {
+    await b.close();
+  }
+}
+run().catch((e) => {
+  console.error(e.message.slice(0, 320));
+  process.exitCode = 1;
+});

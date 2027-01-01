@@ -106,7 +106,8 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	action := strings.TrimPrefix(path, "/api/")
 	switch action {
-	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state":
+	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state",
+		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe":
 	default:
 		reject(w, 404, "unknown")
 		return
@@ -115,9 +116,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(w, 405, "method")
 		return
 	}
-	var body struct {
-		Key  string `json:"key"`
-		Link string `json:"link"`
+	body := &command{}
+	if action != "login" && !d.allowed(r, false) {
+		reject(w, 401, "login_required")
+		return
 	}
 	if r.Method == "POST" {
 		typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -125,9 +127,13 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(w, 400, "bad_request")
 			return
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		limit := int64(8192)
+		if action == "import" {
+			limit = maxFeed + 8192
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF {
+		if dec.Decode(&body) != nil || body == nil || dec.Decode(new(any)) != io.EOF {
 			reject(w, 400, "bad_request")
 			return
 		}
@@ -153,7 +159,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, struct{}{})
 		return
 	}
-	s, code := d.manager.action(r.Context(), action, body.Link)
+	s, code := d.manager.execute(r.Context(), action, *body)
 	if code != "" {
 		reject(w, 409, code)
 		return

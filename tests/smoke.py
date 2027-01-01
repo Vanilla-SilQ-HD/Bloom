@@ -57,6 +57,23 @@ def exercise(name, emulator=None):
             link = f"vless://{uid}@gateway.test:443?security=tls&type=tcp#Demo"
             state = request("POST", "/api/profile", 200, {"link": link})
             assert not state["engine"] and state["profile"]["name"] == "Demo"
+            assert "gateway" not in state and not state["persistent"]
+            original = state["profile"]["key"]
+            reality = (
+                f"vless://{uid}@edge.test:443?security=reality&sni=site.test&sid=aa"
+                "&pbk=KQpbt6A1Zguxnq6a-7FaSE7VnBX-1H4_ubEKtsneH1w#Preview"
+            )
+            group = request("POST", "/api/import", 200, {"link": link + "\n" + reality})
+            assert group["changed"] == {"added": 1, "skipped": 1}
+            assert group["profile"]["security"] == "reality"
+            state = request("POST", "/api/select", 200, {"id": original})
+            assert state["profile"]["name"] == "Demo" and len(state["servers"]) == 2
+            assert (
+                request("POST", "/api/subscribe", 409, {"link": "https://127.0.0.1/"})[
+                    "error"
+                ]
+                == "invalid_url"
+            )
             assert request("POST", "/api/connect", 409, {})["error"] == "no_engine"
             request("POST", "/api/logout", 200, {})
             request("GET", "/api/state", 401)

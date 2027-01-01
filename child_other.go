@@ -2,6 +2,12 @@
 
 package main
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+)
+
+// Windows state paths inherit the chosen directory's access control list.
+func ownedByService(info os.FileInfo) bool { return true }
 
 func prepareChild(cmd *exec.Cmd) {}

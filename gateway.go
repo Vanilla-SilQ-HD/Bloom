@@ -1,0 +1,221 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	proxyPort  = 19451
+	dnsPort    = 19453
+	fwMark     = "0x424c"
+	routeTable = "20971"
+	preference = "10561"
+)
+
+type gatewayStatus struct {
+	LAN      string `json:"lan"`
+	DNS      string `json:"dns"`
+	Firewall string `json:"firewall"`
+	Guarded  bool   `json:"guarded"`
+	Pending  bool   `json:"pending"`
+}
+
+type gateway interface {
+	inbounds() []object
+	enable(context.Context) error
+	disable() error
+	status() *gatewayStatus
+}
+
+var (
+	errRoute      = errors.New("cannot install or remove LAN routing")
+	ifName        = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]{0,14}$`)
+	reservedRoute = regexp.MustCompile(`(^|\s)(10561:|(?:table|lookup) 20971\b|fwmark (?:0x0*424c|16972)\b)`)
+)
+
+type firewallCommand struct {
+	line, input string
+}
+type router struct {
+	info    gatewayStatus
+	run     func(context.Context, firewallCommand) (string, error)
+	undo    []firewallCommand
+	ready   bool
+	address string
+}
+
+func newGateway(lan, dns, backend string, panel, socks int) (*router, error) {
+	resolver, err := netip.ParseAddr(dns)
+	if runtime.GOOS != "linux" || !ifName.MatchString(lan) || lan == "lo" || err != nil || !resolver.Is4() || !resolver.IsGlobalUnicast() ||
+		resolver.As4()[0] == 0 || resolver.As4()[0] >= 224 || backend != "nft" && backend != "iptables" ||
+		panel == proxyPort || panel == dnsPort || socks == proxyPort || socks == dnsPort {
+		return nil, errRoute
+	}
+	return &router{info: gatewayStatus{LAN: lan, DNS: dns, Firewall: backend}, run: runFirewall}, nil
+}
+
+func (g *router) status() *gatewayStatus {
+	s := g.info
+	s.Guarded = g.ready
+	s.Pending = !g.ready && len(g.undo) > 0
+	return &s
+}
+func (g *router) inbounds() []object {
+	// DNS needs conntrack's reverse NAT: the client must see the resolver
+	// it originally queried as the source, including for UDP replies.
+	return []object{
+		{"listen": "127.0.0.1", "port": proxyPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "followRedirect": true}, "streamSettings": object{"sockopt": object{"tproxy": "tproxy"}}},
+		{"listen": g.address, "port": dnsPort, "protocol": "tunnel", "settings": object{"network": "tcp,udp", "address": g.info.DNS, "port": 53}},
+	}
+}
+
+func lanAddress(name string) string {
+	iface, e := net.InterfaceByName(name)
+	if e != nil || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
+		return ""
+	}
+	addrs, e := iface.Addrs()
+	if e != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		ip, _, e := net.ParseCIDR(a.String())
+		if e == nil && ip.To4() != nil && ip.IsGlobalUnicast() {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+// Only fixed command names, numeric constants and a validated interface name.
+// No shell, no application config, no changes to OUTPUT or default routes.
+func runFirewall(ctx context.Context, c firewallCommand) (string, error) {
+	args := strings.Fields(c.line)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	proc := exec.CommandContext(ctx, args[0], args[1:]...)
+	proc.Stdin = strings.NewReader(c.input)
+	out, err := proc.Output()
+	return string(out), err
+}
+func (g *router) check(ctx context.Context, line string) (string, error) {
+	return g.run(ctx, firewallCommand{line: line})
+}
+func (g *router) apply(ctx context.Context, add, remove string, stdin string) error {
+	if _, err := g.run(ctx, firewallCommand{line: add, input: stdin}); err != nil {
+		return errRoute
+	}
+	g.undo = append(g.undo, firewallCommand{line: remove})
+	return nil
+}
+func (g *router) enable(ctx context.Context) error {
+	if g.ready {
+		return nil
+	}
+	if len(g.undo) != 0 {
+		return errRoute
+	}
+	g.address = lanAddress(g.info.LAN)
+	if g.address == "" {
+		return errRoute
+	}
+	// Avoid directing clients into an unrelated service on a reserved port.
+	for _, addr := range []string{local(proxyPort), net.JoinHostPort(g.address, strconv.Itoa(dnsPort))} {
+		tcp, e := net.Listen("tcp4", addr)
+		if e != nil {
+			return errRoute
+		}
+		tcp.Close()
+		udp, e := net.ListenPacket("udp4", addr)
+		if e != nil {
+			return errRoute
+		}
+		udp.Close()
+	}
+	return g.install(ctx)
+}
+func (g *router) install(ctx context.Context) error {
+	for _, cmd := range []string{"ip -4 rule show", "ip -4 route show table all"} {
+		out, err := g.check(ctx, cmd)
+		if err != nil || reservedRoute.MatchString(out) {
+			return errRoute
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	defer func() {
+		if !g.ready {
+			_ = g.disable()
+		}
+	}()
+	route := " local 0.0.0.0/0 dev lo table " + routeTable
+	rule := " pref " + preference + " fwmark " + fwMark + " lookup " + routeTable
+	if g.apply(ctx, "ip -4 route add"+route, "ip -4 route del"+route, "") != nil ||
+		g.apply(ctx, "ip -4 rule add"+rule, "ip -4 rule del"+rule, "") != nil {
+		return errRoute
+	}
+	if g.info.Firewall == "nft" {
+		if err := g.apply(ctx, "nft -f -", "nft delete table inet bloom_next", g.ruleset()); err != nil {
+			return err
+		}
+	} else if err := g.legacy(ctx); err != nil {
+		return err
+	}
+	g.ready = true
+	return nil
+}
+
+// Stop at the first failure. A later Disconnect retries the remaining inverse
+// operations instead of deleting foreign rules or flushing a shared chain.
+func (g *router) disable() error {
+	g.ready = false
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	defer cancel()
+	for len(g.undo) > 0 {
+		n := len(g.undo) - 1
+		if _, err := g.run(ctx, g.undo[n]); err != nil {
+			return errRoute
+		}
+		g.undo = g.undo[:n]
+	}
+	return nil
+}
+
+func (g *router) ruleset() string {
+	return fmt.Sprintf(`create table inet bloom_next
+table inet bloom_next {
+ chain guard {
+  type filter hook forward priority -152; policy accept;
+  iifname "%[1]s" counter drop
+ }
+ chain local_dns {
+  type filter hook input priority -152; policy accept;
+  iifname "%[1]s" meta l4proto { tcp, udp } th dport 53 counter drop
+  iifname != "%[1]s" ip daddr %[5]s meta l4proto { tcp, udp } th dport %[3]d counter drop
+ }
+ chain dns {
+  type nat hook prerouting priority -101; policy accept;
+  iifname "%[1]s" meta l4proto { tcp, udp } th dport 53 dnat ip to %[5]s:%[3]d
+ }
+ chain intercept {
+  type filter hook prerouting priority -151; policy accept;
+  iifname != "%[1]s" return
+  meta nfproto != ipv4 return
+  meta l4proto { tcp, udp } th dport 53 return
+  fib daddr type local return
+  ip daddr { 0.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } return
+  meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:%[4]d meta mark set %[2]s accept
+ }
+}
+`, g.info.LAN, fwMark, dnsPort, proxyPort, g.address)
+}
