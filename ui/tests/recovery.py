@@ -19,6 +19,18 @@ def change_address(router, address):
     probes.ipv6(router)
 
 
+def wait_for_uplink(router, address):
+    # After a long outage the old transport may already be gone. In that case
+    # replies can resume before the hotplug worker finishes its eight samples.
+    router.shell("for i in $(seq 1 45); do "
+                 f"if grep -Fxq '{address}' /var/run/bloom-wan4 && "
+                 "[ ! -e /var/run/bloom-wan4.pid ]; then "
+                 "tables=$(nft list tables) || exit 1; "
+                 "! echo \"$tables\" | grep -q '^table inet bloom_recovery_' && exit 0; "
+                 "fi; sleep 1; done; "
+                 "cat /var/run/bloom-wan4 /var/run/bloom-wan4.pid 2>/dev/null; nft list tables; exit 1")
+
+
 def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=False):
     """Keep sending before, during and after the outage, including through any service restart."""
     stop = threading.Event()
@@ -101,8 +113,7 @@ def outage(router, seconds, resolver, check, address="10.77.0.4", *, transient=F
                     change_address(router, "10.77.0.6")
                 change_address(router, address)
                 recovered = wait(start, 120)
-                router.shell("for i in $(seq 1 45); do nft list tables | grep -q 'bloom_recovery_' "
-                             "|| exit 0; sleep 1; done; exit 1")
+                wait_for_uplink(router, address)
                 # A local DNS reply during the first few seconds may precede
                 # reconfiguration. Require another sustained series afterwards.
                 wait(time.monotonic(), 40)
