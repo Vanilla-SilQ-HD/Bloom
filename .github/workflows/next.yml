@@ -48,15 +48,22 @@ jobs:
           go test -race -v -timeout 45s ./...
       - name: Cross-compile the preview from this branch
         run: sh build.sh --with-mips-xray
-      - name: Verify the two pinned Xray archives on MIPS without a hardware FPU
+      - name: Test Xray, DNS protection and migration on MIPS without a hardware FPU
         run: |
           BLOOM_TEST_MIPS=1 go test -count=1 -run '^TestMIPSArchives$' .
           for cpu in mips mipsel; do
+            arch=mips
             file=Xray-linux-mips32-softfloat.zip
-            if [ "$cpu" = mipsel ]; then file=Xray-linux-mips32le-softfloat.zip; fi
+            if [ "$cpu" = mipsel ]; then
+              arch=mipsle
+              file=Xray-linux-mips32le-softfloat.zip
+            fi
             unzip -p "dist/$file" xray > "$RUNNER_TEMP/xray-$cpu"
             chmod 755 "$RUNNER_TEMP/xray-$cpu"
             "qemu-$cpu-static" -cpu 24Kc "$RUNNER_TEMP/xray-$cpu" version | grep -F 'Xray 26.12.31 '
+            CGO_ENABLED=0 GOPROXY=off GOOS=linux GOARCH="$arch" GOMIPS=softfloat \
+              go test -buildvcs=false -trimpath -count=1 -timeout 30s -exec="qemu-$cpu-static -cpu 24Kc" \
+                -run '^(TestMIPSMigration|TestMigrationReview|TestDNSPolicy.*|TestDNSRuleDecode)$' .
           done
       - name: Exercise all six Linux builds
         run: python3 -Bu tests/smoke.py --qemu-dir /usr/bin

@@ -19,7 +19,7 @@ func legacyExample(t *testing.T, links ...string) []byte {
 	}
 	key := "vless|gateway.test|443|" + testID + "|tcp|gateway.test||||Paris"
 	data, err := json.Marshal(object{"app": "0.2.6", "version": 1, "format": "bloom-router-backup", "files": object{
-		"subscriptions.json": []object{{"id": "provider", "kind": "remote", "url": sampleURL, "servers": servers, "selectedServerKey": key, "favoriteServerKeys": []string{key}, "lastUpdated": 1700000000000}},
+		"subscriptions.json": []object{{"id": "provider", "kind": "remote", "url": sampleURL, "servers": servers, "selectedServerKey": key, "favoriteServerKeys": []string{key}, "lastUpdated": int64(1700000000000)}},
 		"selection.json":     object{"subscriptionId": "provider", "wantOn": true},
 		"routing.json":       object{"userDirect": []string{"Direct.TEST."}, "userBlock": []string{"deny.test"}},
 		"settings.json":      object{"language": "en", "autoConnect": true, "password": "private-panel-value", "blockQUIC": true, "dns": object{"remote": "9.9.9.9", "fallbacks": []string{"1.1.1.1"}, "parallel": true}},
