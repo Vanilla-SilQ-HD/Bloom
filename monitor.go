@@ -62,6 +62,9 @@ func (m *manager) saveIntent(on bool) string {
 		return "intent_failed"
 	}
 	m.intentDirty = false
+	if resume && m.guard.set(true) != nil {
+		return "guard_failed"
+	}
 	return ""
 }
 
@@ -145,7 +148,7 @@ func (m *manager) tick(ctx context.Context, boot bool) {
 		}
 	}
 	if m.child == nil {
-		if !(boot || auto || m.book.options.Recover) {
+		if !(boot || auto || m.book.options.Recover || m.book.resume && h.State == "retry") {
 			return
 		}
 		if h.State != "retry" {

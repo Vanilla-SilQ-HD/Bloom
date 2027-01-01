@@ -23,19 +23,29 @@ var openwrtInit string
 //go:embed router/entware
 var entwareInit string
 
+//go:embed router/early-entware
+var entwareEarly string
+
 type serviceConfig struct {
-	Platform   string        `json:"platform"`
-	Engine     string        `json:"xray"`
-	Port       int           `json:"port"`
-	Socks      int           `json:"socks"`
-	LAN        string        `json:"lan"`
-	DNS        string        `json:"dns"`
-	Firewall   string        `json:"firewall"`
-	Probe      string        `json:"probe"`
-	Interval   time.Duration `json:"intervalNs"`
-	SystemCA   bool          `json:"systemCA"`
-	BinaryHash string        `json:"binaryHash"`
-	InitHash   string        `json:"initHash"`
+	Platform     string        `json:"platform"`
+	Engine       string        `json:"xray"`
+	Port         int           `json:"port"`
+	Socks        int           `json:"socks"`
+	LAN          string        `json:"lan"`
+	DNS          string        `json:"dns"`
+	Firewall     string        `json:"firewall"`
+	Probe        string        `json:"probe"`
+	Interval     time.Duration `json:"intervalNs"`
+	SystemCA     bool          `json:"systemCA"`
+	BinaryHash   string        `json:"binaryHash"`
+	InitHash     string        `json:"initHash"`
+	EngineHash   string        `json:"engineHash,omitempty"`
+	EarlyHash    string        `json:"earlyHash,omitempty"`
+	GuardID      string        `json:"guardID,omitempty"`
+	AutoUpdate   bool          `json:"autoUpdate,omitempty"`
+	zip          string
+	noGuard      bool
+	autoExplicit bool
 }
 
 type serviceLayout struct{ platform, bin, init, dir, script string }
@@ -80,6 +90,10 @@ func fileDigest(path string) (string, error) {
 }
 
 func missing(path string) bool { _, err := os.Lstat(path); return os.IsNotExist(err) }
+func (l serviceLayout) earlyPath() string {
+	return filepath.Join(filepath.Dir(l.init), "S00bloom-next-guard")
+}
+
 func (l serviceLayout) owned() (bool, error) {
 	if missing(l.bin) && missing(l.init) && missing(filepath.Join(l.dir, "service.json")) {
 		return false, nil
@@ -89,6 +103,16 @@ func (l serviceLayout) owned() (bool, error) {
 	i, ie := fileDigest(l.init)
 	if err != nil || cfg.Platform != l.platform || be != nil || ie != nil || cfg.BinaryHash != b || cfg.InitHash != i {
 		return false, errors.New("existing files do not match a Bloom next installation")
+	}
+	// A missing managed binary can be restored using a pinned archive.
+	// Never overwrite an unknown file or a modified engine.
+	if !verifyEngine(l.dir, cfg) && !(cfg.Engine == l.managedPath() && missing(cfg.Engine)) {
+		return false, errors.New("managed Xray failed its integrity check")
+	}
+	if cfg.EarlyHash != "" {
+		if hash, e := fileDigest(l.earlyPath()); l.platform != "Entware" || e != nil || hash != cfg.EarlyHash {
+			return false, errState
+		}
 	}
 	return true, nil
 }
@@ -148,6 +172,7 @@ func (l serviceLayout) start(port int) error {
 type stagedFile struct {
 	path, temp, old string
 	placed          bool
+	replace         bool
 }
 
 func stageFile(path string, mode os.FileMode, src io.Reader) (*stagedFile, error) {
@@ -194,7 +219,14 @@ func (l serviceLayout) remove(preview bool) error {
 	if preview {
 		return nil
 	}
+	cfg, err := loadService(l.dir)
+	if err != nil {
+		return err
+	}
 	if err := l.stop(); err != nil {
+		return err
+	}
+	if err := guardFor(cfg).set(false); err != nil {
 		return err
 	}
 	if l.platform == "OpenWrt" {
@@ -202,7 +234,14 @@ func (l serviceLayout) remove(preview bool) error {
 			return err
 		}
 	}
-	for _, path := range []string{l.init, l.bin, filepath.Join(l.dir, "service.json")} {
+	paths := []string{l.init, l.bin, filepath.Join(l.dir, "service.json")}
+	if cfg.EngineHash != "" && !missing(cfg.Engine) {
+		paths = append(paths, cfg.Engine)
+	}
+	if cfg.EarlyHash != "" {
+		paths = append(paths, l.earlyPath())
+	}
+	for _, path := range paths {
 		if err := os.Remove(path); err != nil {
 			return err
 		}
@@ -223,17 +262,36 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 		return errState
 	}
 	fmt.Printf("%s · %s · %s · state %s · dry-run=%t\n", l.platform, l.bin, l.init, l.dir, preview)
-	if remove {
-		if !existing {
-			return errors.New("no managed installation")
+	if remove && !existing {
+		return errors.New("no managed installation")
+	}
+	var previous *serviceConfig
+	if existing {
+		old, e := loadService(l.dir)
+		if e != nil {
+			return e
 		}
-		return l.remove(preview)
+		previous = &old
+		if !cfg.autoExplicit {
+			cfg.AutoUpdate = old.AutoUpdate
+		}
+		if old.GuardID != "" && (cfg.LAN != old.LAN || cfg.Firewall != old.Firewall || cfg.noGuard) && !remove {
+			// A paused interface may still be protected by the earlier guard.
+			return errors.New("disconnect and uninstall the previous LAN service before changing its guard, interface or firewall")
+		}
 	}
-	if cfg.Engine == "" || cfg.Engine == l.bin {
-		return errors.New("supply a separate -xray executable")
-	}
-	if info, err := os.Stat(cfg.Engine); err != nil || info.Mode().Perm()&0111 == 0 {
-		return errors.New("Xray is not executable")
+	cfg.GuardID = ""
+	cfg.EarlyHash = ""
+	if cfg.LAN != "" && !cfg.noGuard {
+		if previous != nil {
+			cfg.GuardID = previous.GuardID
+		}
+		if cfg.GuardID == "" {
+			cfg.GuardID = guardToken()
+		}
+		if l.platform == "Entware" && !missing(l.earlyPath()) && (previous == nil || previous.EarlyHash == "") {
+			return errors.New("refusing to overwrite an unmanaged early service")
+		}
 	}
 	if cfg.LAN != "" {
 		old, _ := filepath.Glob("/etc/rc.d/S[0-9][0-9]bloom")
@@ -252,7 +310,11 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 		}
 	}
 	if preview {
-		return nil
+		if remove {
+			return nil
+		}
+		_, e := l.configureEngine(&cfg, previous, true)
+		return e
 	}
 	if os.MkdirAll(l.dir, 0700) != nil || privatePath(l.dir, true) != nil {
 		return errState
@@ -265,6 +327,15 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 	defer os.Remove(lock.Name())
 	if present, e := l.owned(); e != nil || existing != present {
 		return errState
+	}
+	if existing {
+		current, e := loadService(l.dir)
+		if e != nil || current != *previous {
+			return errState
+		}
+	}
+	if remove {
+		return l.remove(false)
 	}
 	source, err := os.Executable()
 	if err != nil {
@@ -284,6 +355,7 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 	add := func(path string, mode os.FileMode, in io.Reader) error {
 		f, e := stageFile(path, mode, in)
 		if e == nil {
+			f.replace = existing
 			files = append(files, f)
 		}
 		return e
@@ -301,6 +373,24 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 	if cfg.InitHash, err = fileDigest(files[1].temp); err != nil {
 		return err
 	}
+	if cfg.GuardID != "" && l.platform == "Entware" {
+		if err = add(l.earlyPath(), 0755, strings.NewReader(entwareEarly)); err != nil {
+			return err
+		}
+		f := files[len(files)-1]
+		f.replace = existing && previous.EarlyHash != ""
+		if cfg.EarlyHash, err = fileDigest(f.temp); err != nil {
+			return err
+		}
+	}
+	newEngine, err := l.configureEngine(&cfg, previous, false)
+	if err != nil {
+		return err
+	}
+	if newEngine != nil {
+		newEngine.replace = existing && previous.EngineHash != "" && !missing(newEngine.path)
+		files = append(files, newEngine)
+	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -317,7 +407,7 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 	}
 	started := false
 	for _, f := range files {
-		if err = f.put(existing); err != nil {
+		if err = f.put(f.replace); err != nil {
 			break
 		}
 	}
@@ -351,6 +441,16 @@ func (l serviceLayout) provision(cfg serviceConfig, remove, preview bool) error 
 	for _, f := range files {
 		if f.old != "" {
 			_ = os.Remove(f.old)
+		}
+	}
+	if existing && previous.EngineHash != "" && cfg.EngineHash == "" && verifyEngine(l.dir, *previous) {
+		_ = os.Remove(previous.Engine)
+	}
+	if existing && l.platform == "OpenWrt" {
+		// 0.3.0 previews before the early guard used START=99.
+		path := "/etc/rc.d/S99bloom-next"
+		if target, e := os.Readlink(path); e == nil && target == "../init.d/bloom-next" {
+			_ = os.Remove(path)
 		}
 	}
 	fmt.Printf("Dashboard http://%s/ · access key in %s/access.key\n", local(cfg.Port), l.dir)

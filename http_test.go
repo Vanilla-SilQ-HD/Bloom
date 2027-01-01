@@ -103,7 +103,8 @@ func TestDashboard(t *testing.T) {
 	request("POST", "/api/login", "{}", 400, "Content-Type", "text/plain")
 	request("POST", "/api/login", "{}{}", 400)
 	request("POST", "/api/login", "null", 400)
-	for _, action := range []string{"subscribe", "import", "select", "replace", "remove", "unsubscribe", "refresh"} {
+	for _, action := range []string{"subscribe", "import", "select", "replace", "remove", "unsubscribe", "refresh",
+		"backup", "restore-preview", "restore", "check-update", "auto-update", "update"} {
 		request("POST", "/api/"+action, "{}", 401)
 	}
 	request("POST", "/api/login", `{"key":"`+strings.Repeat("X", 8300)+`"}`, 400)
@@ -116,6 +117,15 @@ func TestDashboard(t *testing.T) {
 		return s.Session
 	}
 	session = login()
+	d.manager.updates = &updater{}
+	request("POST", "/api/backup", `{"password":"short"}`, 400)
+	request("POST", "/api/restore", `{"password":"a long password"}`, 400)
+	request("POST", "/api/restore-preview", `{"password":"a long password","file":"QQ=="}`, 409)
+	request("POST", "/api/auto-update", `{"enabled":true}`, 400)
+	request("POST", "/api/update", `{"version":"v99.0.0"}`, 400)
+	request("POST", "/api/check-update", "null", 400)
+	request("POST", "/api/check-update", `{"url":"https://example.test/"}`, 400)
+	request("POST", "/api/update", `{"version":"v99.0.0","confirm":true}`, 409)
 	request("GET", "/api/state?x=1", "", 400)
 	request("GET", "/api/state", "", 403, "Sec-Fetch-Site", "cross-site")
 	request("GET", "/api/connect", "", 405)

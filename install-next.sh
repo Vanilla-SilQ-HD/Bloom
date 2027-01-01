@@ -1,10 +1,10 @@
 #!/bin/sh
-# Offline launcher. Verify the selected binary before executing it.
+# Verify the selected binary before executing it.
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-    --dry-run|--install|--uninstall|--migrate) ;;
-    *) echo "Use sh install-next.sh --dry-run|--install -xray /absolute/path [options], --migrate DIR -state DIR or --uninstall" >&2; exit 2 ;;
+    --dry-run|--install|--uninstall|--migrate|--version|--check-update|--update|--release-guard) ;;
+    *) echo "Use sh install-next.sh --dry-run|--install [options], --migrate DIR -state DIR, --version, --check-update, --update, --release-guard or --uninstall" >&2; exit 2 ;;
 esac
 machine=$(uname -m)
 if [ -f /etc/openwrt_release ]; then

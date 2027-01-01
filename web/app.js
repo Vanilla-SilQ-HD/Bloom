@@ -2,6 +2,58 @@
 const $ = (id) => document.getElementById(id);
 const words = {
   ru: {
+    guardArmed:
+      'Защита при запуске включена. При остановке службы пересылка и обычный DNS останутся заблокированы.',
+    guardReady: 'Защита при запуске включится для соединения, которое Bloom должен возобновить.',
+    guard_failed: 'Не удалось настроить защиту при запуске. Проверьте правила файрвола на роутере.',
+    updates: 'Обновления',
+    checkUpdate: 'Проверить обновления',
+    doUpdate: 'Обновить',
+    autoUpdate: 'Автообновление',
+    updateTiming: 'Раз в сутки устанавливать стабильные выпуски Bloom.',
+    updateIdle: 'Bloom проверит стабильные выпуски в репозитории Vanilla-SilQ-HD/Bloom на GitHub.',
+    updateChecking: 'Проверяем выпуски на GitHub…',
+    updateCurrent: 'Более новых совместимых стабильных выпусков нет.',
+    updateAvailable: 'Доступен стабильный выпуск {version}.',
+    updateManual: 'Для этой установки обновите программу вручную.',
+    updateInstalling: 'Идёт обновление. После перезапуска войдите с новым ключом из access.key.',
+    updateTitle: 'Установить Bloom {version}?',
+    autoUpdateTitle: 'Включить автообновление?',
+    updateWarning:
+      'Установка перезапустит службу и прервёт соединения. Для входа потребуется новый ключ из access.key. Перед обновлением сохраните резервную копию.',
+    enableUpdate: 'Включить',
+    update_failed:
+      'Не удалось проверить или установить выпуск. Проверьте доступ к GitHub, время, сертификаты и свободное место.',
+    update_unavailable: 'Обновление недоступно. Проверьте выпуски повторно.',
+    update_busy: 'Проверка или установка уже выполняется.',
+    backupTitle: 'Резервная копия',
+    backupInfo:
+      'Сохраните серверы, подписки, правила и настройки восстановления в зашифрованном файле. Ключ панели, Xray и параметры службы в копию не входят.',
+    exportBackup: 'Создать копию',
+    importBackup: 'Восстановить',
+    backupFile: 'Файл Bloom (.bloom)',
+    chooseBackup: 'Выбрать файл',
+    backupPass: 'Пароль копии',
+    repeatPass: 'Повторите пароль',
+    exportHelp:
+      'Используйте уникальный пароль длиной от 12 символов. Без него восстановить копию не получится.',
+    importHelp: 'Выберите зашифрованную копию Bloom next. Сначала вы сможете проверить её содержимое.',
+    backupSummary:
+      'Серверы — {servers} · Подписки — {sources} · Правила — {rules} · Из них напрямую — {direct}.',
+    replaceHelp:
+      'Текущие данные будут заменены. VPN останется выключенным, автовыбор сервера нужно включить заново.',
+    replaceMemory: 'Изменения сохранятся только до остановки Bloom.',
+    downloadBackup: 'Скачать копию',
+    previewBackup: 'Проверить копию',
+    replaceCatalog: 'Заменить данные',
+    downloaded: 'Зашифрованная копия готова к скачиванию.',
+    backupRestored: 'Настройки восстановлены. Проверьте правила перед подключением.',
+    backup_busy: 'Операция с резервной копией уже выполняется.',
+    backup_password: 'Введите от 12 символов. Максимальная длина — 256 байт.',
+    passMismatch: 'Пароли не совпадают.',
+    backup_invalid: 'Неверный пароль, повреждённый файл или неподдерживаемый формат.',
+    backup_failed: 'Не удалось создать резервную копию.',
+    restore_running: 'Перед восстановлением отключите VPN и снимите блокировку пересылки.',
     recovery: 'Восстановление',
     recover: 'Перезапуск Xray',
     recoverText: 'Перезапускать Xray после сбоя или смены подключения WAN.',
@@ -203,6 +255,58 @@ const words = {
     error: 'Действие не выполнено. Обновите страницу и повторите попытку.',
   },
   en: {
+    guardArmed:
+      'Startup protection is on. Forwarding and standard DNS will stay blocked if the service stops.',
+    guardReady: 'Startup protection activates for a connection that Bloom will resume.',
+    guard_failed: 'Could not set up startup protection. Check the router firewall rules.',
+    updates: 'Updates',
+    checkUpdate: 'Check for updates',
+    doUpdate: 'Update',
+    autoUpdate: 'Automatic updates',
+    updateTiming: 'Install stable Bloom releases once a day.',
+    updateIdle: 'Bloom checks stable releases from Vanilla-SilQ-HD/Bloom on GitHub.',
+    updateChecking: 'Checking GitHub releases…',
+    updateCurrent: 'No newer compatible stable release is available.',
+    updateAvailable: 'Stable release {version} is available.',
+    updateManual: 'Update the app manually for this installation.',
+    updateInstalling: 'Installing the update. After restart, sign in with the new key from access.key.',
+    updateTitle: 'Install Bloom {version}?',
+    autoUpdateTitle: 'Enable automatic updates?',
+    updateWarning:
+      'Installation restarts the service and interrupts connections. You will need the new key from access.key to sign in. Save a backup first.',
+    enableUpdate: 'Enable',
+    update_failed:
+      'Could not check or install the release. Check GitHub access, system time, certificates and free space.',
+    update_unavailable: 'Update unavailable. Check for releases again.',
+    update_busy: 'An update check or installation is already in progress.',
+    backupTitle: 'Backup',
+    backupInfo:
+      'Save servers, subscriptions, rules and recovery settings in an encrypted file. The dashboard key, Xray and service configuration are excluded.',
+    exportBackup: 'Create backup',
+    importBackup: 'Restore',
+    backupFile: 'Bloom file (.bloom)',
+    chooseBackup: 'Choose file',
+    backupPass: 'Backup password',
+    repeatPass: 'Repeat password',
+    exportHelp:
+      'Use a unique password with at least 12 characters. You will need it to restore this backup.',
+    importHelp: 'Choose an encrypted Bloom next backup. You can review its contents before restoring.',
+    backupSummary:
+      'Servers · {servers} / Subscriptions · {sources} / Rules · {rules} / Direct rules · {direct}.',
+    replaceHelp:
+      'This replaces the current data. The VPN stays off. Enable automatic server selection again if needed.',
+    replaceMemory: 'Changes will only last until Bloom stops.',
+    downloadBackup: 'Download backup',
+    previewBackup: 'Review backup',
+    replaceCatalog: 'Replace data',
+    downloaded: 'Your encrypted backup is ready to download.',
+    backupRestored: 'Settings restored. Review your rules before connecting.',
+    backup_busy: 'A backup operation is already in progress.',
+    backup_password: 'Use at least 12 characters and no more than 256 bytes.',
+    passMismatch: 'The passwords do not match.',
+    backup_invalid: 'Incorrect password, damaged file or unsupported format.',
+    backup_failed: 'Could not create the backup.',
+    restore_running: 'Disconnect the VPN and remove any forwarding block before restoring.',
     recovery: 'Recovery',
     recover: 'Restart Xray',
     recoverText: 'Restart Xray after a crash or a WAN connection change.',
@@ -441,6 +545,9 @@ function storeSession(value) {
   } catch {}
   if (!value) {
     state = null;
+    $('backupDialog').close();
+    clearBackup();
+    $('proceed').onclick = null;
     resetRules();
     $('rulePanel').hidden = true;
     editing = offline = false;
@@ -459,6 +566,8 @@ function storeSession(value) {
       'recoveryInfo',
       'ruleMode',
       'healthState',
+      'updateStatus',
+      'appVersion',
       'serverList',
       'filter',
       'confirmTitle',
@@ -808,6 +917,167 @@ $('applyRules').onclick = () => {
   $('confirm').showModal();
 };
 
+function renderMaintenance(disabled) {
+  const { gateway, updates } = state;
+  $('guardInfo').hidden = !gateway?.bootGuard;
+  $('guardInfo').classList.toggle('warn', !!gateway?.guardError);
+  $('guardInfo').querySelector('span').textContent = gateway?.bootGuard
+    ? t(gateway.guardError ? 'guard_failed' : gateway.armed ? 'guardArmed' : 'guardReady')
+    : '';
+  fill('appVersion', state.version);
+  const code = busy === 'check-update' ? 'checking' : updates.state;
+  const message =
+    {
+      checking: 'updateChecking',
+      current: 'updateCurrent',
+      available: 'updateAvailable',
+      installing: 'updateInstalling',
+      failed: 'update_failed',
+    }[code] || 'updateIdle';
+  fill(
+    'updateStatus',
+    format(message, { version: updates.available }) +
+      (code === 'available' && !updates.managed ? ' ' + t('updateManual') : ''),
+  );
+  const locked = disabled || code === 'installing' || code === 'checking';
+  $('checkUpdate').disabled = locked;
+  $('updateOption').hidden = !updates.managed;
+  $('autoUpdate').disabled = locked;
+  $('autoUpdate').checked = updates.auto;
+  $('applyUpdate').hidden = !updates.managed || code !== 'available';
+  $('applyUpdate').disabled = locked;
+  $('exportBackup').disabled = $('importBackup').disabled = disabled || code === 'installing';
+}
+function confirmUpdate(auto) {
+  const version = state.updates.available;
+  fill('confirmTitle', auto ? t('autoUpdateTitle') : format('updateTitle', { version }));
+  fill('confirmText', t('updateWarning'));
+  fill('proceed', t(auto ? 'enableUpdate' : 'doUpdate'));
+  $('proceed').onclick = () => {
+    $('confirm').close();
+    perform(
+      auto ? 'auto-update' : 'update',
+      auto ? { enabled: true, confirm: true } : { version, confirm: true },
+    );
+  };
+  $('confirm').showModal();
+}
+$('checkUpdate').onclick = () => perform('check-update');
+$('applyUpdate').onclick = () => confirmUpdate(false);
+$('autoUpdate').onchange = () => {
+  if (!$('autoUpdate').checked) return perform('auto-update', { enabled: false });
+  $('autoUpdate').checked = false;
+  confirmUpdate(true);
+};
+
+let restoring = false,
+  reviewed = false;
+function clearBackup() {
+  $('backupForm').reset();
+  fill('backupName', t('chooseBackup'));
+  for (const id of ['backupError', 'backupReview']) {
+    $(id).hidden = true;
+    fill(id, '');
+  }
+  reviewed = false;
+}
+function showBackup(restore) {
+  clearBackup();
+  restoring = restore;
+  fill('backupHeading', t(restore ? 'importBackup' : 'exportBackup'));
+  fill('backupHelp', t(restore ? 'importHelp' : 'exportHelp'));
+  $('passAgainWrapper').hidden = restore;
+  $('backupFile').required = restore;
+  $('repeatPass').required = !restore;
+  $('passWrapper').hidden = false;
+  $('fileWrapper').hidden = !restore;
+  fill('backupSubmit', t(restore ? 'previewBackup' : 'downloadBackup'));
+  $('backupDialog').showModal();
+  $(restore ? 'backupFile' : 'backupPass').focus();
+}
+function readBackup(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || file.size > 8 * 1024 * 1024 + 56 || file.size < 57)
+      return reject(new Error('backup_invalid'));
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(new Error('backup_invalid'));
+    reader.readAsDataURL(file);
+  });
+}
+$('backupDialog').onclose = clearBackup;
+$('backupFile').onchange = () => fill('backupName', $('backupFile').files[0]?.name || t('chooseBackup'));
+$('backupDialog').oncancel = (e) => {
+  if (busy) e.preventDefault();
+};
+$('exportBackup').onclick = () => showBackup(false);
+$('importBackup').onclick = () => showBackup(true);
+$('backupCancel').onclick = () => $('backupDialog').close();
+$('backupForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const action = !restoring ? 'backup' : reviewed ? 'restore' : 'restore-preview';
+  busy = action;
+  epoch++;
+  $('backupError').hidden = true;
+  $('backupCancel').disabled = $('backupSubmit').disabled = true;
+  fill('backupSubmit', t('loading'));
+  const password = $('backupPass').value;
+  const file = $('backupFile').files[0];
+  for (const id of ['backupFile', 'backupPass', 'repeatPass']) $(id).disabled = true;
+  try {
+    if (Array.from(password.trim()).length < 12 || new TextEncoder().encode(password).length > 256)
+      throw new Error('backup_password');
+    if (!restoring && password !== $('repeatPass').value) throw new Error('passMismatch');
+    const result = await request(
+      action,
+      restoring ? { password, file: await readBackup(file), confirm: reviewed } : { password },
+    );
+    if (action === 'restore-preview') {
+      reviewed = true;
+      $('passWrapper').hidden = $('fileWrapper').hidden = true;
+      $('backupReview').hidden = false;
+      fill('backupHelp', format('backupSummary', result));
+      fill('backupReview', t('replaceHelp') + (state.persistent ? '' : ' ' + t('replaceMemory')));
+      return;
+    }
+    if (action === 'backup') {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(result);
+      link.download = 'Bloom-next-' + new Date().toISOString().slice(0, 10) + '.bloom';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      announce('downloaded');
+    } else {
+      state = result;
+      received = performance.now();
+      diagnostic = listVersion = '';
+      hideImport();
+      resetRules();
+      $('search').value = $('filter').value = '';
+      if (!pickedLanguage && ['ru', 'en'].includes(result.locale)) language = result.locale;
+      announce('backupRestored');
+    }
+    $('backupDialog').close();
+  } catch (e) {
+    const code = Object.hasOwn(words.en, e.message) ? e.message : 'unavailable';
+    if (code === 'login_required') {
+      storeSession('');
+      announce(code, true);
+      return;
+    }
+    fill('backupError', t(code));
+    $('backupError').hidden = false;
+  } finally {
+    busy = '';
+    for (const id of ['backupFile', 'backupPass', 'repeatPass', 'backupCancel', 'backupSubmit'])
+      $(id).disabled = false;
+    fill('backupSubmit', t(reviewed ? 'replaceCatalog' : restoring ? 'previewBackup' : 'downloadBackup'));
+    if (reviewed) $('backupCancel').focus();
+    render();
+  }
+};
+
 function retrying() {
   return (
     !state.running &&
@@ -822,7 +1092,16 @@ function render() {
   const inside = !!state;
   document.body.classList.toggle('inside', inside);
   document.body.classList.toggle('running', !!state?.running && !offline);
-  for (const id of ['facts', 'logout', 'profileCard', 'diagnostics', 'powerBtn', 'recovery', 'policy'])
+  for (const id of [
+    'facts',
+    'logout',
+    'profileCard',
+    'diagnostics',
+    'powerBtn',
+    'recovery',
+    'policy',
+    'maintenance',
+  ])
     $(id).hidden = !inside;
   $('loginCard').hidden = $('welcome').hidden = inside;
   $('login').querySelector('button').disabled = !!busy;
@@ -832,7 +1111,8 @@ function render() {
   fill('mode', gate ? 'LAN · ' + gate.lan : inside ? 'SOCKS5 · TCP' : t('login'));
   fill('local', t('local'));
   $('library').hidden = !inside;
-  $('releaseGuard').hidden = !gate || state.running || (!gate.guarded && !gate.pending);
+  $('releaseGuard').hidden =
+    !gate || state.running || (!gate.guarded && !gate.pending && !gate.armed && !gate.guardError);
   const notice = offline ? 'unavailable' : message || state?.failure || '';
   $('notice').hidden = !notice;
   $('notice').classList.toggle('error', offline || isError || (!message && !!state?.failure));
@@ -848,6 +1128,7 @@ function render() {
   renderLibrary();
   renderRecovery(disabled);
   renderRules(disabled);
+  renderMaintenance(disabled);
   fill('status', t(offline ? 'unknown' : running ? 'on' : profile ? 'off' : 'add'));
   fill(
     'summary',
@@ -866,7 +1147,7 @@ function render() {
   $('routing').hidden = !gate;
   fill('routing', gate ? format('routing', gate) : '');
   if (gate && !offline) {
-    const blocked = !running && gate.guarded;
+    const blocked = !running && (gate.guarded || gate.armed);
     fill(
       'status',
       t(gate.pending ? 'clean' : blocked ? 'lanBlocked' : running ? 'lanOn' : profile ? 'lanOff' : 'add'),
@@ -934,10 +1215,13 @@ async function request(action, body) {
     method: read ? 'GET' : 'POST',
     headers,
     body: read ? undefined : JSON.stringify(body || {}),
-    signal: AbortSignal.timeout(read ? 12000 : 34000),
+    signal: AbortSignal.timeout(
+      read ? 12000 : ['backup', 'restore-preview', 'restore'].includes(action) ? 92000 : 34000,
+    ),
     redirect: 'error',
     credentials: 'omit',
   });
+  if (response.ok && action === 'backup') return response.blob();
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'error');
   return data;
@@ -961,6 +1245,10 @@ async function perform(action, body) {
     }
     if (action === 'logout') {
       storeSession('');
+      return;
+    }
+    if (['auto-update', 'check-update', 'update'].includes(action)) {
+      state.updates = data;
       return;
     }
     if (!state && !pickedLanguage && ['ru', 'en'].includes(data.locale)) language = data.locale;
@@ -999,7 +1287,19 @@ async function perform(action, body) {
     const key = Object.hasOwn(words.en, e.message) ? e.message : 'unavailable';
     if (key === 'login_required' || action === 'logout') storeSession('');
     if (action === 'diagnose') diagnostic = key;
-    if (['select', 'connect', 'disconnect', 'rules', 'options'].includes(action) && auth) {
+    if (
+      [
+        'select',
+        'connect',
+        'disconnect',
+        'rules',
+        'options',
+        'check-update',
+        'auto-update',
+        'update',
+      ].includes(action) &&
+      auth
+    ) {
       diagnostic = '';
       try {
         state = await request('state');
@@ -1066,7 +1366,7 @@ $('cancel').onclick = () => {
 $('clear').onclick = () => confirmAction('remove', state.profile);
 $('releaseGuard').onclick = () => confirmAction('disconnect');
 $('powerBtn').onclick = () => {
-  if (retrying() && state.gateway?.guarded) return confirmAction('disconnect');
+  if (retrying() && (state.gateway?.guarded || state.gateway?.armed)) return confirmAction('disconnect');
   perform(state.running || retrying() ? 'disconnect' : 'connect');
 };
 $('checkBtn').onclick = () => perform('diagnose');

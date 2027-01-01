@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { readFile } = require('node:fs/promises');
 const { chromium } = require('playwright-core');
 
 async function exercise(url, key, shots) {
@@ -144,6 +145,26 @@ async function exercise(url, key, shots) {
     await click('discardRules');
     assert.equal(await rows.count(), 3);
     await layout('desktop-ru');
+    assert.match(await get('appVersion').textContent(), /^\d+\.\d+\.\d+/);
+    assert(await get('autoUpdate').isHidden());
+    const pass = randomUUID();
+    await click('exportBackup');
+    await get('backupPass').fill(pass);
+    await get('repeatPass').fill(pass + 'x');
+    await click('backupSubmit');
+    await get('backupError').filter({ hasText: 'Пароли не совпадают' }).waitFor();
+    await get('repeatPass').fill(pass);
+    const [download] = await Promise.all([p.waitForEvent('download'), click('backupSubmit')]);
+    assert.match(download.suggestedFilename(), /\.bloom$/);
+    const backup = await readFile(await download.path());
+    assert(!backup.includes(id) && !backup.includes(pass) && !backup.includes('example.org'));
+    const chooseFile = (buffer) =>
+      get('backupFile').setInputFiles({
+        name: 'copy.bloom',
+        mimeType: 'application/octet-stream',
+        buffer,
+      });
+    await get('backupDialog').waitFor({ state: 'hidden' });
     await click('checkBtn');
     await p.getByText('SOCKS5 отвечает.', { exact: false }).waitFor();
     await click('en');
@@ -160,6 +181,21 @@ async function exercise(url, key, shots) {
     await layout('desktop-en');
     await p.setViewportSize({ width: 390, height: 844 });
     await layout('mobile-en');
+    await click('importBackup');
+    const damaged = Buffer.from(backup);
+    damaged[damaged.length - 1] ^= 1;
+    await chooseFile(damaged);
+    await get('backupPass').fill(pass);
+    await click('backupSubmit');
+    await get('backupError').filter({ hasText: 'damaged file' }).waitFor();
+    await chooseFile(backup);
+    await click('backupSubmit');
+    await get('backupReview').waitFor();
+    assert.match(await get('backupHelp').textContent(), /Direct rules · 1/);
+    await layout('backup-en');
+    await click('backupSubmit');
+    await get('backupError').filter({ hasText: 'Disconnect the VPN' }).waitFor();
+    await click('backupCancel');
     await click('ru');
     await p.setViewportSize({ width: 320, height: 714 });
     await layout('mobile-ru');
@@ -169,6 +205,21 @@ async function exercise(url, key, shots) {
     assert.equal(await rows.count(), 0);
     await click('powerBtn');
     await get('edit').waitFor();
+    await click('importBackup');
+    await chooseFile(backup);
+    await get('backupPass').fill(pass + 'x');
+    await click('backupSubmit');
+    await get('backupError').filter({ hasText: 'Неверный пароль' }).waitFor();
+    assert.equal(await rows.count(), 0);
+    await get('backupPass').fill(pass);
+    await click('backupSubmit');
+    await get('backupReview').waitFor();
+    assert.match(await get('backupHelp').textContent(), /Правила — 3/);
+    await layout('backup-ru');
+    await click('backupSubmit');
+    await p.getByText('Настройки восстановлены.', { exact: false }).waitFor();
+    assert.equal(await rows.count(), 3);
+    await p.waitForFunction(() => !document.querySelector('#backupPass').value);
     await click('edit');
     await click('cancel');
     await click('edit');
@@ -206,7 +257,7 @@ async function exercise(url, key, shots) {
     assert(!secrets);
     assert.deepEqual(errors, []);
     console.log(
-      'Passed sign-in, feed policy, list and Base64 import, search, editing, TLS/REALITY switching, Xray, SOCKS5 handshake, RU/EN, three widths, cleanup and sign-out',
+      'Passed sign-in, feed policy, list and Base64 import, TLS/REALITY, SOCKS5, encrypted backup, restore safeguards, RU/EN, three widths and sign-out',
     );
   } finally {
     await b.close();

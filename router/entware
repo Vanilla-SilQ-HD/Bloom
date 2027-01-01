@@ -13,6 +13,7 @@ running() {
 }
 start() {
     running && return 0
+    "$bin" -guard-start -state "$state" || echo "Bloom startup guard failed" >&2
     "$bin" -service -state "$state" </dev/null >/dev/null 2>&1 &
     child=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do

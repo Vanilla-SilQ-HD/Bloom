@@ -60,6 +60,7 @@ async function run() {
     );
     await click('powerBtn');
     await wait('Маршруты активны');
+    await wait('Защита при запуске включена');
     await p.locator('#sourceList .choose').click();
     await wait('Подписка обновлена.');
     await p.locator('#serverList .entry').filter({ hasText: 'Lab-REALITY' }).locator('.choose').click();
@@ -82,12 +83,11 @@ async function run() {
     assert(await p.locator('#sourceList .trash').isDisabled());
     await shot('lan-ru');
     await click('en');
+    await wait('Startup protection is on');
     await shot('lan-en');
     await p.setViewportSize({ width: 320, height: 780 });
     await shot('lan-en-small');
     await click('auto');
-    await p.waitForFunction(() => document.querySelector('#recover:enabled:not(:checked)'));
-    await click('recover');
     await p.waitForFunction(() => document.querySelector('#recover:checked:enabled'));
     await click('recover');
     await p.waitForFunction(() => document.querySelector('#recover:enabled:not(:checked)'));
@@ -101,6 +101,7 @@ async function run() {
     await click('releaseGuard');
     await click('proceed');
     await wait('Routing off');
+    await wait('Startup protection activates');
     await p.locator('#sourceList .trash').click();
     await click('proceed');
     await p.locator('#link').waitFor();

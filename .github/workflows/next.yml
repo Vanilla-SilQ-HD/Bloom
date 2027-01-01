@@ -58,10 +58,14 @@ jobs:
           mkdir "$stage/dist" "$stage/tests"
           install -m 755 dist/bloom-next-linux-x86_64 "$stage/dist/"
           install -m 755 "$BLOOM_TEST_XRAY" "$stage/xray"
+          install -m 644 "$RUNNER_TEMP/engine.zip" "$stage/engine.zip"
+          # A local future release only for the loopback test. It is never archived.
+          CGO_ENABLED=0 GOPROXY=off go build -buildvcs=false -trimpath -ldflags="-s -w -X main.embeddedVersion=99.0.0" -o "$stage/upgrade" .
           install -m 644 install-next.sh "$stage/"
           install -m 644 tests/install.py "$stage/tests/"
           cd "$stage"
-          timeout -k 3 90 sudo -n env BLOOM_TEST_XRAY="$stage/xray" /usr/bin/python3 -Bu tests/install.py
+          timeout -k 3 90 sudo -n env BLOOM_TEST_XRAY="$stage/xray" BLOOM_TEST_UPGRADE="$stage/upgrade" \
+            BLOOM_TEST_BUNDLE="$stage/engine.zip" /usr/bin/python3 -Bu tests/install.py
       - name: Check LAN routing, REALITY, DNS and crash protection on isolated Linux networks
         timeout-minutes: 3
         run: |

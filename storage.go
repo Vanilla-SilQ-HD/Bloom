@@ -131,13 +131,7 @@ func (m *manager) openState(dir string) error {
 		if e != nil || len(content) > maxState {
 			return errState
 		}
-		decoder := json.NewDecoder(bytes.NewReader(content))
-		decoder.DisallowUnknownFields()
-		var d diskCatalog
-		if decoder.Decode(&d) != nil || decoder.Decode(new(any)) != io.EOF {
-			return errState
-		}
-		c, e := d.restore()
+		c, e := decodeCatalog(content)
 		if e != nil {
 			return errState
 		}
@@ -148,6 +142,27 @@ func (m *manager) openState(dir string) error {
 	m.store = func(c catalog) error { return saveCatalog(dir, c, false) }
 	return nil
 }
+func decodeCatalog(content []byte) (catalog, error) {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	var d diskCatalog
+	if len(content) > maxState || decoder.Decode(&d) != nil || decoder.Decode(new(any)) != io.EOF {
+		return catalog{}, errState
+	}
+	return d.restore()
+}
+
+func (c catalog) snapshot() diskCatalog {
+	data := diskCatalog{Format: 1, Active: c.active, Rules: c.rules, Options: c.options, Resume: c.resume, Locale: c.locale, Resolver: c.resolver}
+	for _, p := range c.servers {
+		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link})
+	}
+	for _, s := range c.sources {
+		data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
+	}
+	return data
+}
+
 func saveCatalog(dir string, c catalog, createOnly bool) error {
 	path := filepath.Join(dir, "catalog.json")
 	if privatePath(dir, true) != nil {
@@ -156,13 +171,7 @@ func saveCatalog(dir string, c catalog, createOnly bool) error {
 	if err := privatePath(path, false); err != nil && !os.IsNotExist(err) {
 		return errState
 	}
-	data := diskCatalog{Format: 1, Active: c.active, Rules: c.rules, Options: c.options, Resume: c.resume, Locale: c.locale, Resolver: c.resolver}
-	for _, p := range c.servers {
-		data.Servers = append(data.Servers, diskServer{Alias: p.alias, Key: p.Key, Source: p.Source, Link: p.link})
-	}
-	for _, s := range c.sources {
-		data.Sources = append(data.Sources, diskSource{s.Key, s.url, s.Updated, s.Skipped})
-	}
+	data := c.snapshot()
 	f, err := os.CreateTemp(dir, ".catalog-*")
 	if err != nil {
 		return errState

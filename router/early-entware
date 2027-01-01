@@ -1,0 +1,8 @@
+#!/bin/sh
+# rc.unslung runs this before the main service, as soon as /opt is mounted.
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case "$1" in
+    start|restart) exec /opt/sbin/bloom-next -guard-start -state /opt/etc/bloom-next ;;
+esac
+exit 0

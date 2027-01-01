@@ -1,11 +1,13 @@
 #!/bin/sh /etc/rc.common
 # shellcheck disable=SC2034
 # Bloom next, independent from the 0.2.x service.
-START=99
+START=17
 STOP=10
 USE_PROCD=1
 
 start_service() {
+    # Apply the small forwarding guard synchronously, before netifd starts.
+    /usr/bin/bloom-next -guard-start -state /etc/bloom-next || logger -t bloom-next "Startup guard failed"
     procd_open_instance
     procd_set_param command /usr/bin/bloom-next -service -state /etc/bloom-next
     procd_set_param respawn 3600 5 5

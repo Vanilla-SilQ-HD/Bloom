@@ -52,6 +52,12 @@
         <rect x="5" y="10" width="14" height="11" rx="3" />
         <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" />
       </symbol>
+      <symbol id="icon-backup" viewBox="0 0 24 24">
+        <path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4" />
+      </symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4 6v5c0 4 3 8 8 10 5-2 8-6 8-10V6zM9 12l2 2 4-5" />
+      </symbol>
     </svg>
     <header>
       <div class="wrap bar">
@@ -225,6 +231,9 @@
           /></label>
         </div>
         <p id="recoveryInfo"></p>
+        <p id="guardInfo" hidden>
+          <svg><use href="#icon-shield" /></svg><span></span>
+        </p>
       </section>
       <section id="policy" class="diagnostics" hidden>
         <div class="split">
@@ -289,8 +298,79 @@
         <p id="why"></p>
         <p id="routing" hidden></p>
       </section>
+      <div id="maintenance" hidden>
+        <section class="diagnostics">
+          <div class="split">
+            <h2>
+              <svg><use href="#icon-refresh" /></svg><span data-i="updates"></span>
+            </h2>
+            <span class="protocol" id="appVersion"></span>
+          </div>
+          <p id="updateStatus" role="status"></p>
+          <div class="optionGrid" id="updateOption" hidden>
+            <label
+              ><span><b data-i="autoUpdate"></b><small data-i="updateTiming"></small></span
+              ><input id="autoUpdate" type="checkbox" role="switch"
+            /></label>
+          </div>
+          <div class="maintenanceActions">
+            <button type="button" class="outline" id="checkUpdate" data-i="checkUpdate"></button>
+            <button type="button" class="outline accent" id="applyUpdate" data-i="doUpdate" hidden></button>
+          </div>
+        </section>
+        <section class="diagnostics">
+          <h2>
+            <svg><use href="#icon-backup" /></svg><span data-i="backupTitle"></span>
+          </h2>
+          <p data-i="backupInfo"></p>
+          <div class="maintenanceActions">
+            <button type="button" class="outline" id="exportBackup" data-i="exportBackup"></button>
+            <button type="button" class="outline" id="importBackup" data-i="importBackup"></button>
+          </div>
+        </section>
+      </div>
     </main>
     <footer class="wrap"><span id="local"></span><span>Bloom · next</span></footer>
+    <dialog id="backupDialog" aria-labelledby="backupHeading">
+      <form id="backupForm" autocomplete="off">
+        <h2>
+          <svg><use href="#icon-lock" /></svg><span id="backupHeading"></span>
+        </h2>
+        <p id="backupHelp"></p>
+        <label id="fileWrapper"
+          ><span data-i="backupFile"></span>
+          <span class="outline"
+            ><svg><use href="#icon-backup" /></svg><span id="backupName"></span
+          ></span>
+          <input id="backupFile" type="file" accept=".bloom"
+        /></label>
+        <label id="passWrapper"
+          ><span data-i="backupPass"></span
+          ><input
+            type="password"
+            id="backupPass"
+            maxlength="256"
+            autocomplete="new-password"
+            spellcheck="false"
+            required
+        /></label>
+        <label id="passAgainWrapper"
+          ><span data-i="repeatPass"></span
+          ><input
+            type="password"
+            id="repeatPass"
+            maxlength="256"
+            autocomplete="new-password"
+            spellcheck="false"
+        /></label>
+        <p id="backupReview" hidden></p>
+        <p id="backupError" role="alert" hidden></p>
+        <div class="row">
+          <button id="backupCancel" type="button" class="quiet" data-i="cancel"></button>
+          <button id="backupSubmit" type="submit" class="outline accent"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="confirm" aria-labelledby="confirmTitle">
       <h2 id="confirmTitle"></h2>
       <p id="confirmText"></p>

@@ -18,12 +18,13 @@ import (
 var assets embed.FS
 
 type dashboard struct {
-	host    string
-	access  string
-	manager *manager
-	mu      sync.Mutex
-	session string
-	expires time.Time
+	host       string
+	access     string
+	manager    *manager
+	mu         sync.Mutex
+	session    string
+	expires    time.Time
+	backupLock sync.Mutex
 }
 
 func token() string {
@@ -107,7 +108,8 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := strings.TrimPrefix(path, "/api/")
 	switch action {
 	case "login", "logout", "profile", "clear", "connect", "disconnect", "diagnose", "state",
-		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options":
+		"import", "replace", "subscribe", "refresh", "select", "remove", "unsubscribe", "rules", "options",
+		"backup", "restore-preview", "restore", "check-update", "auto-update", "update":
 	default:
 		reject(w, 404, "unknown")
 		return
@@ -128,6 +130,14 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit := int64(8192)
+		switch action {
+		case "backup", "restore-preview", "restore":
+			d.backupAction(w, r, action)
+			return
+		case "check-update", "auto-update", "update":
+			d.updateAction(w, r, action)
+			return
+		}
 		if action == "rules" {
 			limit = 96 << 10
 		} else if action == "import" {

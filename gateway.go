@@ -24,11 +24,14 @@ const (
 )
 
 type gatewayStatus struct {
-	LAN      string `json:"lan"`
-	DNS      string `json:"dns"`
-	Firewall string `json:"firewall"`
-	Guarded  bool   `json:"guarded"`
-	Pending  bool   `json:"pending"`
+	LAN        string `json:"lan"`
+	DNS        string `json:"dns"`
+	Firewall   string `json:"firewall"`
+	Guarded    bool   `json:"guarded"`
+	Pending    bool   `json:"pending"`
+	BootGuard  bool   `json:"bootGuard"`
+	Armed      bool   `json:"armed"`
+	GuardError bool   `json:"guardError,omitempty"`
 }
 
 type gateway interface {

@@ -1131,6 +1131,101 @@ footer span + span {
     padding-inline: 10px;
   }
 }
+#maintenance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 22px;
+}
+#maintenance section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#maintenance .split,
+.maintenanceActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.maintenanceActions {
+  margin-top: auto;
+}
+#maintenance p,
+#guardInfo,
+#backupDialog p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+#updateOption {
+  margin: 0;
+  grid-template-columns: 1fr;
+}
+#guardInfo {
+  display: flex;
+  gap: 9px;
+  margin-top: 16px;
+  color: #236043;
+}
+#guardInfo.warn,
+#backupError,
+#backupReview {
+  color: #963719 !important;
+}
+.outline.accent {
+  color: white;
+  background: var(--pine);
+  border-color: var(--pine);
+}
+#backupDialog {
+  width: min(460px, 92vw);
+  max-width: 92vw;
+}
+#backupDialog input {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: normal;
+}
+#backupDialog .row {
+  margin-top: 22px;
+}
+#fileWrapper {
+  position: relative;
+}
+#backupFile {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#fileWrapper:focus-within .outline {
+  outline: 3px solid #6bb196;
+}
+#fileWrapper .outline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 7px 0 15px;
+  padding-block: 9px;
+}
+@media (max-width: 760px) {
+  #maintenance {
+    grid-template-columns: 1fr;
+  }
+  #maintenance h2,
+  #backupDialog h2 {
+    font-size: 18px;
+  }
+  #maintenance .outline {
+    min-height: 44px;
+    padding-inline: 11px;
+  }
+  #backupDialog {
+    padding: 20px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

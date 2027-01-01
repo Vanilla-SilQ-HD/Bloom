@@ -311,9 +311,13 @@ def node(interface, mode, *args):
                 raise
 
 
-def api(p):
-    assert "127.0.0.1:8765" in p.stdout.readline()
-    key = p.stdout.readline().strip().split()[-1]
+def api(p, state=None):
+    if state:
+        assert "LAN lan0" in p.stdout.readline()
+        key = (state / "access.key").read_text().strip()
+    else:
+        assert "127.0.0.1:8765" in p.stdout.readline()
+        key = p.stdout.readline().strip().split()[-1]
     headers = {"Content-Type": "application/json", "Origin": "http://127.0.0.1:8765"}
 
     def request(action, expected=200, **data):
@@ -351,7 +355,7 @@ def kill_proxy(pid):
     os.kill(int(child), signal.SIGKILL)
 
 
-def browser_test(cmd):
+def browser_test(state):
     # Give Chromium an unprivileged user inside a second user namespace.
     # The browser never receives the Xray key or the API session via argv.
     args = [
@@ -364,9 +368,11 @@ def browser_test(cmd):
         os.environ.get("NODE_EXE", "node"),
         str(Path(__file__).with_name("lan-dashboard.cjs")),
     ]
-    with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
-        assert "127.0.0.1:8765" in bloom.stdout.readline()
-        key = bloom.stdout.readline().strip().split()[-1]
+    with process(
+        [APP, "-service", "-state", state], stdout=subprocess.PIPE, text=True
+    ) as bloom:
+        assert "LAN lan0" in bloom.stdout.readline()
+        key = (state / "access.key").read_text().strip()
         with process(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         ) as browser:
@@ -599,11 +605,50 @@ def exercise(backend, folder):
         run("ip addr del 10.77.0.4/24 dev wan0")
         run("ip addr add 10.77.0.2/24 dev wan0")
         run(f"ip route replace default via {PEER}")
-        with process(cmd, stdout=subprocess.PIPE, text=True) as bloom:
-            request = api(bloom)
+        data = folder / "data"
+        config = data / "service.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "port": 8765,
+                    "socks": 10808,
+                    "xray": XRAY,
+                    "lan": "lan0",
+                    "dns": DNS,
+                    "firewall": backend,
+                    "guardID": "0123456789abcdef",
+                    "systemCA": True,
+                    "probe": f"https://{SITE}:7443/check",
+                    "intervalNs": 3_000_000_000,
+                }
+            )
+        )
+        config.chmod(0o600)
+        arm = [APP, "-guard-start", "-state", data]
+        service = [APP, "-service", "-state", data]
+        # A saved active connection must be protected even without the daemon.
+        for _ in range(2):
+            subprocess.run(arm, check=True, timeout=6)
+        check("tcp", SITE, 8000, "blocked")
+        check("tcp", V6, 8000, "blocked")
+        check("udp", PEER, 8000, "blocked")
+        check("udp", ROUTER, 53, "blocked")
+        check("tcp", ROUTER, 53, "blocked")
+        check("tcp", ROUTER, 8080, f"{ROUTER} {CLIENT}")
+        with process(service, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom, data)
+            assert wait_for(lambda s: s["running"])["gateway"]["armed"]
+            tunnel()
+        check("udp", ROUTER, 53, "blocked")
+        check("tcp", SITE, 8000, "blocked")
+        with process(service, stdout=subprocess.PIPE, text=True) as bloom:
+            request = api(bloom, data)
             wait_for(lambda s: s["running"] and s["profile"]["key"] == selected)
             tunnel()
-            request("disconnect")
+            assert not request("disconnect")["gateway"]["armed"]
+            subprocess.run(arm, check=True, timeout=6)
+            direct()
+            print(backend, "boot guard, restart and manual release OK", flush=True)
             profiles = request("state")["servers"]
             request("select", id=profiles[2]["key"])
             request("options", options={"recover": True, "restore": True, "auto": True})
@@ -628,13 +673,18 @@ def exercise(backend, folder):
             assert not request("disconnect")["gateway"]["guarded"]
         print(backend, "port and route conflicts, failed launch guard OK", flush=True)
         if os.environ.get("BLOOM_LAN_UI") == "1":
-            cmd[cmd.index("-state") + 1] = str(folder / "ui")
-            browser_test(cmd)
+            ui = folder / "ui"
+            ui.mkdir(mode=0o700)
+            ui_cfg = ui / "service.json"
+            ui_cfg.write_bytes(config.read_bytes())
+            ui_cfg.chmod(0o600)
+            browser_test(ui)
         direct()
         assert before == run("ip -4 rule show")
         assert "table 213" not in run("ip -4 route show table all")
         if backend == "nft":
             assert "bloom_next" not in run("nft list tables")
+            assert "bloom_boot_" not in run("nft list tables")
         else:
             for cmd in (
                 "iptables -S",
@@ -643,6 +693,7 @@ def exercise(backend, folder):
                 "iptables -t nat -S",
             ):
                 assert "bloom_next" not in run(cmd).lower()
+                assert "bloom_boot_" not in run(cmd).lower()
         print(backend, "restart, disconnect and SIGTERM cleanup OK", flush=True)
 
 

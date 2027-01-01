@@ -26,6 +26,8 @@ type manager struct {
 	systemCA    bool
 	book        catalog
 	gate        gateway
+	guard       *startupGuard
+	updates     *updater
 	store       func(catalog) error
 	feedLock    sync.Mutex
 	fetch       func(context.Context, string) (string, string)
@@ -47,6 +49,8 @@ type process struct {
 }
 
 type status struct {
+	Version    string         `json:"version"`
+	Updates    updateStatus   `json:"updates"`
 	Rules      []route        `json:"rules"`
 	Options    preferences    `json:"options"`
 	Monitor    monitorStatus  `json:"monitor"`
@@ -100,6 +104,8 @@ func (m *manager) refresh() {
 func (m *manager) state() status {
 	m.refresh()
 	s := status{Engine: m.binary != "", Proxy: local(m.port), Running: m.child != nil, Failure: m.failure}
+	s.Version = version()
+	s.Updates = m.updates.state()
 	m.book.public(&s)
 	s.Monitor = m.health.monitorStatus
 	s.Monitor.Wanted = m.desired
@@ -107,6 +113,11 @@ func (m *manager) state() status {
 	s.Persistent = m.store != nil
 	if m.gate != nil {
 		s.Gateway = m.gate.status()
+		if m.guard != nil {
+			s.Gateway.BootGuard = true
+			s.Gateway.Armed = m.guard.active
+			s.Gateway.GuardError = m.guard.failed
+		}
 	}
 	if m.child != nil {
 		s.Uptime = int64(time.Since(m.child.since) / time.Second)
@@ -133,7 +144,9 @@ func (m *manager) shutdown() {
 	defer m.mu.Unlock()
 	m.closed = true
 	m.stop()
-	if m.gate != nil && m.gate.disable() != nil {
+	if m.book.resume && m.guard.set(true) != nil {
+		log.Print("Startup guard failed. Keeping existing LAN rules.")
+	} else if m.gate != nil && m.gate.disable() != nil {
 		log.Print("LAN firewall cleanup failed. Check Bloom rules before restarting.")
 	}
 	m.book = catalog{}
@@ -149,6 +162,9 @@ func (m *manager) start(ctx context.Context) string {
 	}
 	if m.binary == "" {
 		return "no_engine"
+	}
+	if m.book.resume && m.guard != nil && (!m.guard.active || m.guard.failed) && m.guard.set(true) != nil {
+		return "guard_failed"
 	}
 	probe, err := net.Listen("tcp4", local(m.port))
 	if err != nil {
@@ -307,6 +323,10 @@ func (m *manager) commit(ctx context.Context, next catalog) string {
 	if m.child != nil || !m.desired {
 		m.failure = ""
 	}
+	if prev.resume != next.resume && m.guard.set(next.resume) != nil {
+		m.failure = "guard_failed"
+		return m.failure
+	}
 	return ""
 }
 
@@ -367,6 +387,9 @@ func (m *manager) execute(ctx context.Context, action string, cmd command) (stat
 		m.failure = code
 		if m.gate != nil && m.gate.disable() != nil {
 			code = "cleanup_failed"
+			m.failure = code
+		} else if m.guard.set(false) != nil {
+			code = "guard_failed"
 			m.failure = code
 		}
 	case "diagnose":

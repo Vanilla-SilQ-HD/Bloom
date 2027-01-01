@@ -16,3 +16,6 @@ access.key
 service.json
 service.pid
 .service-*
+*.bloom
+.bloom-download-*
+.bloom-next-*
